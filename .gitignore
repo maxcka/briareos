@@ -1,0 +1,27 @@
+# vscode
+.vscode
+
+# executables
+*
+*.o
+!/.gitignore
+!/LICENSE
+!*/
+!*.c
+!*.h
+!*.S
+!Makefile
+!*.sh
+!/isa/a64/encodings.json
+!/tools/a64/*.py
+!/tests/unit/a64/test_generator.py
+!/tests/unit/a64/test_objdump_examples.py
+!/tests/unit/a64/test_instruction_survey.py
+!/tests/gen/scripts/*.py
+*.md
+!README.md
+!/THIRD_PARTY_NOTICES.md
+!/NOTICE
+!docs/*.md
+!docs/**/*.md
+/examples/instruction_survey/build/
