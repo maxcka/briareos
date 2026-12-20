@@ -32,35 +32,35 @@ static void test_rows_and_annotations(void) {
     uint8_t bytes[] = {
         0x00, 0x04, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6,
         0x01, 0x00, 0x00, 0xd4, 0x00, 0x00, 0xc0, 0x52,
-        0x00, 0x00, 0x40, 0xa9, 0x00, 0x00, 0x00, 0x14
+        0x00, 0x00, 0x40, 0xa9, 0xfc, 0xff, 0xff, 0x97
     };
-    segment_t segment = {.vaddr = 0x2000, .memsz = sizeof(bytes), .data = bytes};
+    segment_t segment = {.vaddr = 0, .memsz = sizeof(bytes), .data = bytes};
     loader_t ldr = {.segments = &segment, .segment_count = 1};
     const char *expected =
-        "0x0000000000002000: 91000400  add x0, x0, #0x1\n"
-        "0x0000000000002004: d65f03c0  ret\n"
-        "0x0000000000002008: d4000001  .inst 0xd4000001 // unsupported\n"
-        "0x000000000000200c: 52c00000  .inst 0x52c00000 // unallocated\n"
-        "0x0000000000002010: a9400000  .inst 0xa9400000 // unpredictable\n"
-        "0x0000000000002014: 14000000  b 0x2014\n";
+        "0x0:  91000400  add x0, x0, #0x1\n"
+        "0x4:  d65f03c0  ret\n"
+        "0x8:  d4000001  .inst 0xd4000001 // unsupported\n"
+        "0xc:  52c00000  .inst 0x52c00000 // unallocated\n"
+        "0x10: a9400000  .inst 0xa9400000 // unpredictable\n"
+        "0x14: 97fffffc  bl 0x4\n";
     err_t err;
     FILE *out = tmpfile();
 
     assert(out != NULL);
     err_clear(&err);
-    assert(cli_fprint_disassembly(out, &ldr, 0x2000, 6, &err) == SUCCESS);
+    assert(cli_fprint_disassembly(out, &ldr, 0, 6, &err) == SUCCESS);
     assert(err.code == ERR_SUCCESS);
     assert_output(out, expected);
     assert(fclose(out) == 0);
     out = tmpfile();
     assert(out != NULL);
-    assert(cli_fprint_disassembly(out, &ldr, 0x2000, 6, NULL) == SUCCESS);
+    assert(cli_fprint_disassembly(out, &ldr, 0, 6, NULL) == SUCCESS);
     assert_output(out, expected);
     assert(fclose(out) == 0);
 }
 
 /**
- * Align raw words and assembly across offset widths, long names, and no label.
+ * Align raw words and assembly across address and offset widths and long names.
  */
 static void test_symbol_columns(void) {
     uint8_t bytes[8 * 4];
@@ -78,12 +78,12 @@ static void test_symbol_columns(void) {
     char long_name[200];
     memset(long_name, 'x', sizeof(long_name) - 1);
     long_name[sizeof(long_name) - 1] = '\0';
-    segment_t segment = {.vaddr = 0x2000, .memsz = sizeof(bytes), .data = bytes};
+    segment_t segment = {.vaddr = 0xff0, .memsz = sizeof(bytes), .data = bytes};
     Elf64_Shdr sections[2] = {{0}, {.sh_flags = SHF_ALLOC}};
     loader_symbol_t symbols[] = {
-        {.name = "main", .elf = {.st_shndx = 1, .st_value = 0x2000,
+        {.name = "main", .elf = {.st_shndx = 1, .st_value = 0xff0,
             .st_size = 24, .st_info = STT_FUNC}},
-        {.name = long_name, .elf = {.st_shndx = 1, .st_value = 0x2018,
+        {.name = long_name, .elf = {.st_shndx = 1, .st_value = 0x1008,
             .st_size = 4, .st_info = STT_OBJECT}}
     };
     loader_t ldr = {.ehdr = {.e_type = ET_EXEC}, .segments = &segment,
@@ -91,7 +91,7 @@ static void test_symbol_columns(void) {
         .symbols = symbols, .symbol_count = 2};
     FILE *out = tmpfile();
     assert(out != NULL);
-    assert(cli_fprint_disassembly(out, &ldr, 0x2000, 8, NULL) == SUCCESS);
+    assert(cli_fprint_disassembly(out, &ldr, 0xff0, 8, NULL) == SUCCESS);
     rewind(out);
     size_t raw_column = 0;
     char row[512];
@@ -103,17 +103,38 @@ static void test_symbol_columns(void) {
             raw_column = (size_t)(raw - row);
         assert((size_t)(raw - row) == raw_column);
         if (i == 0)
-            assert(strstr(row, "<main>:") != NULL);
+            assert(strstr(row, "0xff0 <main>:") == row);
         if (i == 3)
             assert(strstr(row, "<main+0xc>:") != NULL);
         if (i == 4)
-            assert(strstr(row, "<main+0x10>:") != NULL);
+            assert(strstr(row, "0x1000 <main+0x10>:") == row);
         if (i == 6)
             assert(strstr(row, long_name) != NULL); // Full name, never truncated.
         if (i == 7)
             assert(strchr(row, '<') == NULL);
     }
     assert(fgets(row, sizeof(row), out) == NULL && !ferror(out));
+    assert(fclose(out) == 0);
+
+    // Escaped labels can become wider than an originally longer safe name.
+    // Both the prepass and renderer must use the displayed byte width.
+    char control_name[80];
+    memset(control_name, '\033', sizeof(control_name) - 1);
+    control_name[sizeof(control_name) - 1] = '\0';
+    symbols[0].name = control_name;
+    out = tmpfile();
+    assert(out != NULL);
+    assert(cli_fprint_disassembly(out, &ldr, 0xff0, 8, NULL) == SUCCESS);
+    rewind(out);
+    for (size_t i = 0; i < 8; i++) {
+        assert(fgets(row, sizeof(row), out) != NULL);
+        const char *raw = strstr(row, i == 3 ? "d4000001  .inst" : "d65f03c0  ret");
+        assert(raw != NULL && strchr(row, '\033') == NULL);
+        if (i == 0)
+            raw_column = (size_t)(raw - row);
+        assert((size_t)(raw - row) == raw_column);
+    }
+    assert(strcmp(symbols[0].name, control_name) == 0);
     assert(fclose(out) == 0);
 }
 
@@ -132,8 +153,8 @@ static void test_segment_boundaries(void) {
 
     assert(out != NULL);
     assert(cli_fprint_disassembly(out, &ldr, 0x2000, 2, NULL) == SUCCESS);
-    assert_output(out, "0x0000000000002000: d65f03c0  ret\n"
-                       "0x0000000000002004: d65f03c0  ret\n");
+    assert_output(out, "0x2000: d65f03c0  ret\n"
+                       "0x2004: d65f03c0  ret\n");
     assert(fclose(out) == 0);
     for (unsigned int failure = 0; failure < 2; failure++) {
         segments[1].vaddr = failure == 0 ? 0x2008 : 0x2004;
@@ -144,7 +165,7 @@ static void test_segment_boundaries(void) {
         assert(cli_fprint_disassembly(out, &ldr, 0x2000, 2, &err) == FAILURE);
         assert(err.code == ERR_BAD_INPUT);
         assert(strstr(err.msg, "fetching instruction at 0x0000000000002004") != NULL);
-        assert_output(out, "0x0000000000002000: d65f03c0  ret\n");
+        assert_output(out, "0x2000: d65f03c0  ret\n");
         assert(fclose(out) == 0);
     }
     segments[0].memsz = 2;
@@ -279,14 +300,14 @@ static void test_interruption(void) {
     assert(out != NULL && setvbuf(out, NULL, _IONBF, 0) == 0);
     assert(cli_fprint_disassembly(out, &ldr, 0x2000, 2, &err) == FAILURE);
     assert(err.code == ERR_INTERRUPTED && cli_interrupt_requested());
-    assert(strcmp(capture.text, "0x0000000000002000: d65f03c0  ret\n") == 0);
+    assert(strcmp(capture.text, "0x2000: d65f03c0  ret\n") == 0);
     assert(fclose(out) == 0);
     cli_interrupt_clear();
     out = tmpfile();
     assert(out != NULL);
     assert(cli_fprint_disassembly(out, &ldr, 0x2000, 2, &err) == SUCCESS);
-    assert_output(out, "0x0000000000002000: d65f03c0  ret\n"
-                       "0x0000000000002004: d65f03c0  ret\n");
+    assert_output(out, "0x2000: d65f03c0  ret\n"
+                       "0x2004: d65f03c0  ret\n");
     assert(fclose(out) == 0);
     assert(cli_interrupt_shutdown(&err) == SUCCESS);
     assert(cli_interrupt_shutdown(&err) == SUCCESS);

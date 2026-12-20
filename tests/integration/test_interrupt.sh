@@ -109,7 +109,7 @@ with tempfile.TemporaryDirectory() as directory:
         session.send(b'\x03')
         assert b'[ERROR]' not in session.prompt()
         assert b'log level: info' in session.command('loglevel')
-        assert b'no ELF is loaded' in session.command('decode main')
+        assert b'no image is loaded' in session.command('decode main')
         assert b'file loaded:' in session.command(f'load {fixture}')
         session.send(b'load missing-replacement')
         session.through(b'missing-replacement')
@@ -179,6 +179,23 @@ try:
     stdout, stderr = child.communicate(timeout=5)
     assert child.returncode == 130, (child.returncode, stdout, stderr)
     assert b'[ERROR]' not in stderr and b'file loaded:' in stderr
+finally:
+    if child.poll() is None:
+        child.kill()
+        child.wait()
+
+# Stop a direct listing while its reader holds the output pipe full.
+child = subprocess.Popen([exe, '-d', str(fixture)], stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, pipesize=4096)
+try:
+    deadline = time.monotonic() + 5
+    while 'pipe_write' not in Path(f'/proc/{child.pid}/wchan').read_text():
+        assert time.monotonic() < deadline, 'direct disassembly did not block on output'
+        select.select([], [], [], 0.01)
+    child.send_signal(signal.SIGINT)
+    stdout, stderr = child.communicate(timeout=5)
+    assert child.returncode == 130, (child.returncode, stderr)
+    assert stdout.startswith(b'0x10000 <main>:') and stderr == b''
 finally:
     if child.poll() is None:
         child.kill()

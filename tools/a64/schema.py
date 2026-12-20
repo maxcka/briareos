@@ -1,7 +1,7 @@
 # Copyright 2026 Maximilian Kallas (maxcka)
 # SPDX-License-Identifier: Apache-2.0
 
-"""Parse and validate schema-v1 through v9 decoder data before C emission.
+"""Parse and validate schema-v1 through v12 decoder data before C emission.
 
 The entry point is load_database():
     JSON file -> Python dictionaries/lists -> validate_database() -> normalized data
@@ -34,6 +34,7 @@ MAX_OPERANDS = 5
 MAX_ADDRESS_FIELDS = 4
 MAX_TREE_DEPTH = 32
 ATTRIBUTES = {"SETS_FLAGS", "BRANCH", "CONDITIONAL", "CALL", "LOAD", "STORE"}
+MEMORY_ATTRIBUTES = {"ACQUIRE", "RELEASE", "EXCLUSIVE"}
 ACCESS = {"read", "write", "read_write"}
 # JSON may name only these handwritten hooks. The validator checks the name;
 # it neither executes a hook nor accepts Python/C code from the input. Values
@@ -47,7 +48,10 @@ HOOKS = {
     "validate_stp": "a64_validate_stp",
     "validate_bitfield": "a64_validate_bitfield",
     "complete_test_bit": "a64_complete_test_bit",
+    "complete_ldaxr": "a64_complete_ldaxr",
+    "validate_stxr": "a64_validate_stxr",
 }
+EXCLUSIVE_HOOKS = {"complete_ldaxr", "validate_stxr"}
 
 
 class ValidationError(ValueError):
@@ -230,7 +234,13 @@ def memory(recipe, path, version):
     offset_path = f"{path}.offset"
     if not isinstance(offset, dict) or 'kind' not in offset:
         fail(offset_path, "expected an object with a kind")
-    kind = choice(offset['kind'], f"{offset_path}.kind", {"immediate", "register"})
+    kinds = {"immediate", "register", "none"} if version >= 12 else {"immediate", "register"}
+    kind = choice(offset['kind'], f"{offset_path}.kind", kinds)
+    if kind == 'none':
+        object_keys(offset, offset_path, {'kind'})
+        if mode != 'offset':
+            fail(offset_path, 'base-only memory cannot use writeback')
+        return base_bits
     if kind == 'immediate':
         offset_bits = immediate(offset, offset_path, {'kind'})
     else:
@@ -418,8 +428,8 @@ def simd_modified_immediate(recipe, path):
     return used
 
 
-def operand(recipe, path, version):
-    """Dispatch an operand recipe and return all of its extraction bits."""
+def operand(recipe, path, version, local_pattern):
+    """Return variable extraction bits, resolving literals from the local pattern."""
     if not isinstance(recipe, dict) or 'kind' not in recipe or 'access' not in recipe:
         fail(path, "expected an operand object with kind and access")
     choice(recipe['access'], f"{path}.access", ACCESS)
@@ -438,7 +448,37 @@ def operand(recipe, path, version):
         kinds.add('simd_register')
     if version >= 9:
         kinds.add('simd_modified_immediate')
+    if version >= 10:
+        kinds.update({'system_register', 'pstate_field'})
+    if version >= 11:
+        kinds.update({'control_register', 'fixed_immediate'})
     kind = choice(recipe['kind'], f"{path}.kind", kinds)
+    if kind == 'control_register':
+        object_keys(recipe, path, {'kind', 'access', 'lsb', 'width'})
+        choice(recipe['access'], f'{path}.access', {'read'})
+        return field(recipe, path, 4)
+    if kind == 'fixed_immediate':
+        object_keys(recipe, path, {'kind', 'access', 'lsb', 'width'})
+        choice(recipe['access'], f'{path}.access', {'read'})
+        bits = field(recipe, path)
+        mask, value = local_pattern
+        if (bits & mask) != bits:
+            fail(path, 'immediate must be fixed by the encoding mask')
+        # The descriptor already checks these bits. Preserve their value as a
+        # structured immediate without marking it as variable extraction.
+        recipe['literal'] = (value & bits) >> recipe['lsb']
+        return 0
+    if kind == 'system_register':
+        object_keys(recipe, path, {'kind', 'access', 'lsb', 'width'})
+        choice(recipe['access'], f'{path}.access', {'read', 'write'})
+        return field(recipe, path, 15)
+    if kind == 'pstate_field':
+        object_keys(recipe, path, {'kind', 'access', 'field'})
+        target = choice(recipe['field'], f'{path}.field', {'spsel', 'daifclr'})
+        access = 'write' if target == 'spsel' else 'read_write'
+        choice(recipe['access'], f'{path}.access', {access})
+        # The descriptor fixes op1:op2. Only the separate immediate uses bits.
+        return 0
     if kind == 'simd_modified_immediate':
         return simd_modified_immediate(recipe, path)
     if kind == 'simd_register':
@@ -524,7 +564,9 @@ def validate_database(document):
     # A failure must not leave the caller with a partially normalized input.
     document = copy.deepcopy(document)
     object_keys(document, '$', {'schema_version', 'opcodes', 'encodings', 'roots'})
-    version = integer(document['schema_version'], '$.schema_version', 1, 9)
+    version = integer(document['schema_version'], '$.schema_version', 1, 12)
+    allowed_attrs = ATTRIBUTES | MEMORY_ATTRIBUTES if version >= 12 else ATTRIBUTES
+    allowed_hooks = HOOKS.keys() if version >= 12 else HOOKS.keys() - EXCLUSIVE_HOOKS
     # Pass 1: establish the legal opcode names before checking descriptors.
     opcodes = set()
     for index, name in enumerate(array(document['opcodes'], '$.opcodes', True)):
@@ -553,12 +595,12 @@ def validate_database(document):
         attributes = array(entry['attributes'], f"{path}.attributes")
         seen_attributes = set()
         for attr in attributes:
-            choice(attr, f"{path}.attributes", ATTRIBUTES)
+            choice(attr, f"{path}.attributes", allowed_attrs)
             if attr in seen_attributes:
                 fail(path, f"duplicate attribute {attr}")
             seen_attributes.add(attr)
         if 'hook' in entry:
-            choice(entry['hook'], f"{path}.hook", HOOKS)
+            choice(entry['hook'], f"{path}.hook", allowed_hooks)
         # Combine each operand's usage mask to detect overlap between recipes.
         # Fixed-bit overlap is checked later, once ancestor masks are known.
         operands = array(entry['operands'], f"{path}.operands")
@@ -567,7 +609,7 @@ def validate_database(document):
         used = 0
         for number, recipe in enumerate(operands):
             operand_path = f"{path}.operands[{number}]"
-            used = disjoint(used, operand(recipe, operand_path, version), operand_path)
+            used = disjoint(used, operand(recipe, operand_path, version, local), operand_path)
         # Check example shape and uniqueness now. Matching the word against
         # the full encoding path must wait for the dispatch traversal below.
         for number, example in enumerate(array(entry.get('examples', []), f"{path}.examples")):

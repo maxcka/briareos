@@ -28,7 +28,8 @@ class Session:
     def __init__(self, directory, locale='C'):
         """Start the child in an isolated directory and consume its first prompt."""
         self.master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 120, 0, 0))
+        # Keep help output on screen here; test_pager.sh exercises paging.
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 120, 0, 0))
         environment = dict(os.environ, TERM='dumb', EDITRC='/dev/null', LC_ALL=locale,
                            XDG_STATE_HOME=str(Path(directory) / 'state'))
         self.child = subprocess.Popen([str(repo / 'briareos')], stdin=slave,
@@ -101,8 +102,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert 'log level: info' in session.command(b'\x15loglevel')
         session.send(b'\t\t')
         alternatives = session.prompt()
-        for name in ('load', 'print', 'symbols', 'read', 'decode', 'disassemble',
-                     'loglevel', 'exit', 'help'):
+        for name in ('load', 'print', 'symbols', 'read', 'decode', 'sysreg', 'disassemble',
+                     'cfg', 'loglevel', 'exit', 'help'):
             assert re.search(r'\b' + name + r'\b', alternatives), (name, alternatives)
         assert not re.search(r'\b(?:function|next)\b', alternatives), alternatives
         missing = session.command(b'\x15zzzz\t')
@@ -110,6 +111,21 @@ with tempfile.TemporaryDirectory() as directory:
         assert 'log level: info' in session.command(b'loglevel')
         assert 'Usage: decode <vaddr|symbol>' in session.command(b'help dec\t')
         assert 'Usage: decode <vaddr|symbol>' in session.command(b'help "dec\t')
+        assert 'Usage: sysreg <name|selector>' in session.command(b'help sysr\t')
+        assert 'VBAR_EL3 - Vector Base Address Register' in session.command(b'help sysr\tVBA\t')
+        edit_help = b'help sysreg vbar_el3' + b'\x02' * len(b'_el3') + b'\t'
+        assert 'VBAR_EL3 - Vector Base Address Register' in session.command(edit_help)
+        assert 'ISR_EL1 - Interrupt Status Register' in session.command(b'help sysreg IS\t')
+        assert 'SPSel - Stack Pointer Select' in session.command(b'help sysreg SPS\t')
+        assert 'SCR_EL3 - Secure Configuration Register' in session.command(b'help sysreg SCR\t')
+        assert 'spsel (s3_0_c4_c2_0)' in session.command(b'sysreg SPSE\t')
+        assert 'midr_el1 (s3_0_c0_c0_0)' in session.command(b'sysreg MID\t')
+        edit_register = b'sysreg midr_el1 0x0' + b'\x02' * len(b'_el1 0x0') + b'\t'
+        assert 'Value: 0x0000000000000000' in session.command(edit_register)
+        session.send(b'sysreg spsr_el\t\t')
+        registers = session.prompt()
+        assert all(name in registers for name in ('spsr_el1', 'spsr_el2', 'spsr_el3')), registers
+        assert 'vbar_el3 (s3_6_c12_c0_0)' in session.command(b'\x15sysreg VBAR_EL3')
         session.send(b'help \t\t')
         topics = session.prompt()
         assert re.search(r'\busage\b', topics), topics
@@ -122,6 +138,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert 'unknown command' in session.command(b'nex\t')
         assert 'unknown command' in session.command(b'func\t')
         assert 'stp x29, x30' in session.command(b'disassemble mai\t1')
+        assert 'CFG at 0x10000' in session.command(b'c\tmai\t1')
         assert 'ELF Header:' in session.command(b'print eh\t')
         assert 'log level: debug' in session.command(b'loglevel deb\t')
         assert 'log level: info' in session.command(b'loglevel inf\t')
@@ -130,6 +147,16 @@ with tempfile.TemporaryDirectory() as directory:
         assert 'Read ' in session.command(b'read mai\t1')
         assert 'unknown command' in session.command(b'unknown ma\t')
         assert 'file loaded:' in session.command(('load ' + str(repo / 'tests/data/valid/decode_sample.elf')).encode())
+        # Repair a symbol in the middle of a command using only word movement.
+        for left, right in ((b'\x1b[1;5D', b'\x1b[1;5C'),
+                            (b'\x1bOd', b'\x1bOc')):
+            expected = '78 56 34 12  |xV4.|'
+            assert expected in session.command(b'read ample_data 4' + left * 2 + b's')
+            assert expected in session.command(b'read sample_dat 4\x01' + right * 2 + b'a')
+            # Movement at the ends of the line stays within the editable buffer.
+            assert expected in session.command(b'ead sample_data 4' + left * 4 + b'r')
+            assert '78 56  |xV|' in session.command(
+                b'read sample_data\x01' + right * 3 + b' 2')
         session.send(b'read sample_\t\t')
         alternatives = session.prompt()
         assert 'sample_bss' in alternatives and 'sample_data' in alternatives, alternatives
@@ -157,6 +184,13 @@ with tempfile.TemporaryDirectory() as directory:
             completed = session.command(prefix)
             assert 'file loaded:' in completed and '[ERROR]' not in completed, completed
             assert 'stp x29, x30' in session.command(b'decode main')
+        raw = Path(directory, 'raw image.bin')
+        subprocess.run(['aarch64-linux-gnu-objcopy', '-O', 'binary', '-j', '.text',
+                        str(repo / 'tests/data/valid/symbols_named_sections.elf'), str(raw)],
+                       check=True, timeout=5)
+        completed = session.command(b'load --raw "raw im\t0x20000')
+        assert 'file loaded: raw image.bin' in completed and '[ERROR]' not in completed, completed
+        assert 'ret' in session.command(b'decode 0x20000')
         for name, prefix in [("single'file.elf", b"load 'sing\t"),
                              ('double"file.elf', b'load "doub\t'),
                              ('back\\slash.elf', b'load back\t')]:
@@ -167,6 +201,20 @@ with tempfile.TemporaryDirectory() as directory:
         Path(directory, 'space dir', 'inside file.elf').symlink_to(repo / 'tests/data/valid/disassemble_sample.elf')
         completed = session.command(b'load "space d\tins\t')
         assert 'file loaded:' in completed and '[ERROR]' not in completed, completed
+        # Libedit must retain original filename bytes for unique insertion;
+        # application-written alternatives and diagnostics must escape controls.
+        Path(directory, 'unique\x1b[31m.elf').symlink_to(repo / 'tests/data/valid/disassemble_sample.elf')
+        completed = session.command(b'load unique\t')
+        assert 'file loaded:' in completed and 'unique\\x1b[31m.elf' in completed, completed
+        assert '\x1b[31m' not in completed, repr(completed)
+        for suffix in ('A', 'B'):
+            Path(directory, 'choice\x1b[31m' + suffix + '.elf').touch()
+        session.send(b'load choice\t\t')
+        alternatives = session.prompt()
+        assert 'choice\\x1b[31mA.elf' in alternatives, repr(alternatives)
+        assert 'choice\\x1b[31mB.elf' in alternatives, repr(alternatives)
+        assert '\x1b[31m' not in alternatives, repr(alternatives)
+        assert 'log level: info' in session.command(b'\x15loglevel')
         assert 'log level: info' in session.command(b'loglevel' + b' ' * (4096 - 8))
         rejected = session.command(b'exit' + b' ' * 4093)
         assert 'exceeds 4096 bytes' in rejected, rejected[-500:]

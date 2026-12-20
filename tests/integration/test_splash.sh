@@ -121,7 +121,7 @@ def frame_lines(data):
 
 def check_startup_version(output):
     """Require one unstyled version line immediately after the final logo."""
-    version = b'briareos 0.1.0'
+    version = b'briareos 0.2.0'
     assert output.count(version) == 1, output
     final = ansi.sub(b'', output.split(up)[-1]).replace(b'\r', b'')
     assert final.splitlines()[6] == version, final
@@ -340,7 +340,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert result.returncode == 0 and '\x1b' not in result.stdout
         assert '██' not in result.stdout
         if options != ['--version']:
-            assert 'briareos 0.1.0' not in result.stdout
+            assert 'briareos 0.2.0' not in result.stdout
 
     # Terminal input with redirected stdout retains the unanimated original logo.
     master, slave = pty.openpty()

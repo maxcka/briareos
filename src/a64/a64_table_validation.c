@@ -16,7 +16,8 @@
 
 #define A64_VALID_ATTRIBUTE_MASK \
     (A64_ATTR_SETS_FLAGS | A64_ATTR_BRANCH | A64_ATTR_CONDITIONAL | \
-     A64_ATTR_CALL | A64_ATTR_LOAD | A64_ATTR_STORE)
+     A64_ATTR_CALL | A64_ATTR_LOAD | A64_ATTR_STORE | A64_ATTR_ACQUIRE | \
+     A64_ATTR_RELEASE | A64_ATTR_EXCLUSIVE)
 #define A64_MAX_DECODE_TREE_DEPTH 32
 
 typedef struct {
@@ -342,8 +343,43 @@ static int validate_operand_desc(const a64_operand_desc_t *desc,
                 desc->access);
         return FAILURE;
     }
+    if (desc->uses_immediate_literal) {
+        if (desc->kind != A64_OPERAND_IMMEDIATE || desc->access != A64_ACCESS_READ) {
+            err_set(err, ERR_INTERNAL, "A64 literal operand must be a read-only immediate");
+            return FAILURE;
+        }
+        /* A fixed literal has no variable operand bits. */
+        *used = 0;
+        return SUCCESS;
+    }
 
     switch (desc->kind) {
+        case A64_OPERAND_CONTROL_REGISTER:
+            if (desc->data.control_reg.width != 4 || desc->access != A64_ACCESS_READ) {
+                err_set(err, ERR_INTERNAL, "invalid A64 control-register selector recipe");
+                return FAILURE;
+            }
+            return field_mask(desc->data.control_reg.lsb, desc->data.control_reg.width, used, err);
+
+        case A64_OPERAND_SYSTEM_REGISTER:
+            if (desc->data.system_reg.width != A64_SYSTEM_REGISTER_FIELD_WIDTH ||
+                (desc->access != A64_ACCESS_READ && desc->access != A64_ACCESS_WRITE)) {
+                err_set(err, ERR_INTERNAL, "invalid A64 system-register recipe");
+                return FAILURE;
+            }
+            return field_mask(desc->data.system_reg.lsb, desc->data.system_reg.width, used, err);
+
+        case A64_OPERAND_PSTATE_FIELD: {
+            a64_access_t access = a64_pstate_field_access(desc->data.pstate_field);
+            if (access == A64_ACCESS_NONE || desc->access != access) {
+                err_set(err, ERR_INTERNAL, "invalid A64 PSTATE field recipe");
+                return FAILURE;
+            }
+            /* The instruction pattern fixes the PSTATE selector. */
+            *used = 0;
+            return SUCCESS;
+        }
+
         case A64_OPERAND_SIMD_MODIFIED_IMMEDIATE:
             if (desc->access != A64_ACCESS_READ) {
                 err_set(err, ERR_INTERNAL, "A64 SIMD immediate must be read-only");
@@ -480,8 +516,13 @@ static int validate_operand_desc(const a64_operand_desc_t *desc,
                 return FAILURE;
             }
 
-            if (desc->data.memory.offset.kind ==
-                A64_MEMORY_OFFSET_DESC_IMMEDIATE) {
+            if (desc->data.memory.offset.kind == A64_MEMORY_OFFSET_DESC_NONE) {
+                if (desc->data.memory.mode != A64_MEMORY_OFFSET) {
+                    err_set(err, ERR_INTERNAL, "base-only memory cannot use writeback");
+                    return FAILURE;
+                }
+                offset_bits = 0;
+            } else if (desc->data.memory.offset.kind == A64_MEMORY_OFFSET_DESC_IMMEDIATE) {
                 if (validate_immediate_desc(
                         &desc->data.memory.offset.data.immediate,
                         &offset_bits, err) != SUCCESS) {

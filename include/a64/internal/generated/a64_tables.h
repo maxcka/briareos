@@ -14,9 +14,10 @@ extern const a64_decode_node_t a64_decode_root_nodes[];
 extern const size_t a64_decode_root_node_count;
 
 extern const a64_decode_node_t a64_generated_nodes_data_processing_immediate[5];
-extern const a64_decode_node_t a64_generated_nodes_branch_system[6];
-extern const a64_decode_node_t a64_generated_nodes_load_store[8];
-extern const a64_decode_node_t a64_generated_nodes_data_processing_register[7];
+extern const a64_decode_node_t a64_generated_nodes_branch_system[11];
+extern const a64_decode_node_t a64_generated_nodes_load_store[9];
+extern const a64_decode_node_t a64_generated_nodes_data_processing_register[10];
 extern const a64_decode_node_t a64_generated_nodes_simd_fp[12];
+extern const a64_decode_node_t a64_generated_nodes_reserved[1];
 
 #endif

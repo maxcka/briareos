@@ -47,6 +47,9 @@ log_level_t log_get_level(void);
  *
  * Filtering affects logs only, not command output. Suppressed printf arguments
  * are still evaluated by C before this function is called.
+ * Terminal controls and invalid UTF-8 bytes in the prefix and formatted message
+ * are displayed as literal \\xHH escapes. A formatting/allocation failure prints
+ * a fixed placeholder; logging does not modify the original error or arguments.
  *
  * @param level Severity of the message.
  * @param component Name of the component producing the message.

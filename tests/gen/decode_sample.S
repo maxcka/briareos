@@ -2152,6 +2152,46 @@ condition_target:
     uaddw2 v31.2d, v31.2d, v31.4s
     uaddw2 v7.2d, v7.2d, v7.4s
 
+    /* Conditional comparisons and select-invert used by BL31. */
+    ccmp w20, w0, #0, ne
+    ccmp x0, x1, #2, cs
+    ccmp x0, #2, #0, ne
+    ccmn w0, #6, #4, ne
+    csetm w0, hi
+    csinv x0, x0, xzr, eq
+
+    /* Variable shifts, bit operations, and signed long multiply-add. */
+    lslv w9, w4, w5
+    lslv x2, x2, x3
+    lsrv x0, x4, x5
+    clz w5, w4
+    clz x2, x2
+    rbit x2, x2
+    smaddl x24, w24, w1, x2
+
+    /* Base-only exclusive and release memory forms. */
+    ldaxr w2, [x0]
+    stxr w2, w1, [x0]
+    stlr wzr, [x0]
+
+    /* BL31 system and exception controls for the regular CLI suite. */
+    mrs x0, sctlr_el3
+    msr vbar_el3, x0
+    msr daifclr, #4
+    msr spsel, #1
+    isb
+    dsb sy
+    dsb ish
+    hint #2
+    hint #3
+    hint #4
+    hint #5
+    hint #7
+    hint #0x11
+    sys #3, c7, c10, #1, x0
+    sys #6, c8, c7, #0
+    eret
+
 .size _start, .-_start
 .size main, .-main
 

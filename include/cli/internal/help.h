@@ -11,13 +11,21 @@
 #include "base/error.h"
 
 /**
- * Print a compact command reference, a command page, or general usage guidance.
+ * Look up a dedicated system register help page by its canonical name.
+ * @param name Borrowed lowercase name from the A64 register catalog, or NULL.
+ * @return Borrowed static help text, or NULL when the register has no page.
+ */
+const char *cli_sysreg_help_page(const char *name);
+
+/**
+ * Print the command list, a command or register page, or general usage guidance.
  *
  * @param out Borrowed output stream, neither flushed nor closed.
  * @param topic Exact command name or "usage"; NULL selects the command list.
+ * @param subtopic Register name or selector for "sysreg", or NULL.
  * @param err Optional error output. Unknown topics produce no output.
  * @return SUCCESS or FAILURE; I/O failures may leave partial output.
  */
-int cli_fprint_help(FILE *out, const char *topic, err_t *err);
+int cli_fprint_help(FILE *out, const char *topic, const char *subtopic, err_t *err);
 
 #endif

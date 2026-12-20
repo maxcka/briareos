@@ -98,7 +98,7 @@ while IFS='|' read -r address objdump_instruction; do
     briareos_instruction=$(
         printf 'load ../data/valid/decode_sample.elf\ndecode 0x%s\nexit\n' \
             "$address" | ../../briareos 2>&1 |
-            sed -nE '/^(add|adds|sub|subs|b|bl|br|blr|ret|cbz|cbnz|ldr|str|ldur|stur|adr|adrp|movz|movn|movk|ldp|stp|nop|ldrb|strb|ldrh|strh|and|orr|eor|ands|bic|orn|eon|sbfm|bfm|ubfm|tbz|tbnz|add|csel|csinc|madd|msub|umaddl|umulh|sdiv|udiv|ldrsw|fmov|fadd|fmul|scvtf|ucvtf|fcvtzs|movi|mvni|addv|addp|sshll|sshll2|ushll|ushll2|uaddw|uaddw2|bics)(\.| |$)/p'
+            sed -nE '/^(add|adds|sub|subs|b|bl|br|blr|ret|eret|cbz|cbnz|ldr|str|ldaxr|stxr|stlr|ldur|stur|adr|adrp|movz|movn|movk|ldp|stp|nop|mrs|msr|isb|dsb|hint|sys|ldrb|strb|ldrh|strh|and|orr|eor|ands|bic|orn|eon|sbfm|bfm|ubfm|tbz|tbnz|add|csel|csinc|csinv|ccmp|ccmn|madd|msub|umaddl|umulh|sdiv|udiv|lslv|lsrv|clz|rbit|smaddl|ldrsw|fmov|fadd|fmul|scvtf|ucvtf|fcvtzs|movi|mvni|addv|addp|sshll|sshll2|ushll|ushll2|uaddw|uaddw2|bics)(\.| |$)/p'
     )
 
     normalized_objdump=$(normalize_instruction "$objdump_instruction")
@@ -122,6 +122,6 @@ done < <(
 )
 
 # A count assertion prevents an accidentally truncated fixture from passing.
-test "$instruction_count" -eq 2042
+test "$instruction_count" -eq 2074
 
 printf '%s\n' "CLI integration test: PASSED"

@@ -232,6 +232,11 @@ static int read_symbol_table(int fd, loader_t *ldr,
                           (off_t)strings->sh_offset, err) != SUCCESS)
         return FAILURE;
 
+    return loader_validate_symbol_table(ldr, table, err);
+}
+
+int loader_validate_symbol_table(const loader_t *ldr, const loader_symbol_table_t *table,
+                                 err_t *err) {
     // A final NUL bounds every in-range name, including substring references.
     if (table->strings[0] != '\0' ||
         table->strings[table->strings_size - 1] != '\0') {
@@ -244,7 +249,8 @@ static int read_symbol_table(int fd, loader_t *ldr,
         // Reserved indices such as SHN_ABS and SHN_COMMON describe special
         // values and must not be mistaken for out-of-range array indices.
         if (sym->st_name >= table->strings_size ||
-            (sym->st_shndx < SHN_LORESERVE && sym->st_shndx >= ldr->shdr_count)) {
+            (table->section_index != SIZE_MAX && sym->st_shndx < SHN_LORESERVE &&
+             sym->st_shndx >= ldr->shdr_count)) {
             err_set(err, ERR_BAD_SHDR, "symbol %zu has an invalid name or section index", i);
             return FAILURE;
         }
@@ -305,27 +311,17 @@ static int build_symbol_records(loader_t *ldr, size_t *metadata_bytes, err_t *er
 }
 
 /**
- * Populate optional metadata while the source file is still open.
+ * Retain section-backed symbol tables in their original section order.
  *
  * @param fd Borrowed source descriptor.
- * @param ldr Temporary loader with empty section/symbol fields; owns partial state.
- * @param file_size Source size in bytes, captured by the load transaction.
+ * @param ldr Temporary loader with validated section headers.
+ * @param file_size Source size in bytes.
+ * @param metadata_bytes Running retained metadata reservation in bytes.
  * @param err Optional error output.
  * @return SUCCESS or FAILURE; partial allocations remain owned for rollback.
  */
-int loader_read_symbols(int fd, loader_t *ldr, uint64_t file_size, err_t *err) {
-    size_t metadata_bytes = 0;
-    // Exact reads still catch premature EOF if the file shrinks after fstat.
-    if (read_shdrs(fd, ldr, file_size, &metadata_bytes, err) != SUCCESS) {
-        err_ctx(err, "reading section headers");
-        return FAILURE;
-    }
-
-    if (read_section_names(fd, ldr, file_size, &metadata_bytes, err) != SUCCESS) {
-        err_ctx(err, "reading section names");
-        return FAILURE;
-    }
-
+static int read_section_symbol_tables(int fd, loader_t *ldr, uint64_t file_size,
+                                       size_t *metadata_bytes, err_t *err) {
     // Count first to allocate the descriptor list once. Discovery uses section
     // types, so it also works without names or with only a dynamic symbol table.
     size_t count = 0;
@@ -336,7 +332,7 @@ int loader_read_symbols(int fd, loader_t *ldr, uint64_t file_size, err_t *err) {
     }
     if (count == 0)
         return SUCCESS;
-    if (loader_reserve_metadata(&metadata_bytes,
+    if (loader_reserve_metadata(metadata_bytes,
                                 count * sizeof(*ldr->symbol_tables), err) != SUCCESS)
         return FAILURE;
     ldr->symbol_tables = calloc(count, sizeof(*ldr->symbol_tables));
@@ -355,11 +351,35 @@ int loader_read_symbols(int fd, loader_t *ldr, uint64_t file_size, err_t *err) {
             continue;
         loader_symbol_table_t *table = &ldr->symbol_tables[table_index++];
         table->section_index = i;
-        if (read_symbol_table(fd, ldr, table, file_size, &metadata_bytes, err) != SUCCESS) {
+        if (read_symbol_table(fd, ldr, table, file_size, metadata_bytes, err) != SUCCESS) {
             err_ctx(err, "reading symbol table section %zu", i);
             return FAILURE;
         }
     }
+    return SUCCESS;
+}
+
+/**
+ * Populate optional metadata while the source file is open.
+ * @param fd Borrowed source descriptor.
+ * @param ldr Temporary loader owning any partial allocations.
+ * @param file_size Source size in bytes, captured by the load transaction.
+ * @param err Optional error output.
+ * @return SUCCESS or FAILURE; the caller releases partial state.
+ */
+int loader_read_symbols(int fd, loader_t *ldr, uint64_t file_size, err_t *err) {
+    size_t metadata_bytes = 0;
+    if (read_shdrs(fd, ldr, file_size, &metadata_bytes, err) != SUCCESS) {
+        err_ctx(err, "reading section headers");
+        return FAILURE;
+    }
+    if (read_section_names(fd, ldr, file_size, &metadata_bytes, err) != SUCCESS) {
+        err_ctx(err, "reading section names");
+        return FAILURE;
+    }
+    if (read_section_symbol_tables(fd, ldr, file_size, &metadata_bytes, err) != SUCCESS ||
+        loader_read_dynamic_metadata(ldr, &metadata_bytes, err) != SUCCESS)
+        return FAILURE;
     return build_symbol_records(ldr, &metadata_bytes, err);
 }
 
@@ -393,8 +413,10 @@ static int prefer_symbol(const loader_t *ldr, const loader_symbol_t *candidate,
 
     size_t candidate_section = ldr->symbol_tables[candidate->table_index].section_index;
     size_t current_section = ldr->symbol_tables[current->table_index].section_index;
-    int candidate_static = ldr->shdrs[candidate_section].sh_type == SHT_SYMTAB;
-    int current_static = ldr->shdrs[current_section].sh_type == SHT_SYMTAB;
+    int candidate_static = candidate_section < ldr->shdr_count &&
+                           ldr->shdrs[candidate_section].sh_type == SHT_SYMTAB;
+    int current_static = current_section < ldr->shdr_count &&
+                         ldr->shdrs[current_section].sh_type == SHT_SYMTAB;
     if (candidate_static != current_static)
         return candidate_static > current_static;
 
@@ -430,17 +452,29 @@ static int address_is_mapped(const loader_t *ldr, Elf64_Addr vaddr) {
     return 0;
 }
 
-/** Restrict ordinary address lookup while leaving every record inspectable. */
-static int has_image_address(const loader_t *ldr, const loader_symbol_t *symbol) {
+/**
+ * Restrict ordinary address lookup while leaving every record inspectable.
+ * @param ldr Borrowed image with mappings and optional sections.
+ * @param symbol Borrowed record from the image.
+ * @return Nonzero for a usable ordinary definition.
+ */
+int loader_symbol_has_image_definition(const loader_t *ldr, const loader_symbol_t *symbol) {
+    if (ldr == NULL || symbol == NULL)
+        return 0;
     const Elf64_Sym *elf = &symbol->elf;
     unsigned int type = ELF64_ST_TYPE(elf->st_info);
-    if (!*symbol->name || (type != STT_FUNC && type != STT_OBJECT) ||
-        elf->st_shndx == SHN_UNDEF || elf->st_shndx >= SHN_LORESERVE ||
-        elf->st_shndx >= ldr->shdr_count)
+    if ((ldr->ehdr.e_type != ET_EXEC && ldr->ehdr.e_type != ET_DYN) ||
+        (type != STT_FUNC && type != STT_OBJECT && type != STT_NOTYPE) ||
+        elf->st_shndx == SHN_UNDEF || elf->st_shndx >= SHN_LORESERVE)
+        return 0;
+    if (ldr->shdr_count == 0)
+        return type != STT_NOTYPE && symbol->table_index < ldr->symbol_table_count &&
+               ldr->symbol_tables[symbol->table_index].section_index == SIZE_MAX &&
+               address_is_mapped(ldr, elf->st_value);
+    if (elf->st_shndx >= ldr->shdr_count)
         return 0;
     const Elf64_Shdr *section = &ldr->shdrs[elf->st_shndx];
-    return (section->sh_flags & SHF_ALLOC) && !(section->sh_flags & SHF_TLS) &&
-           address_is_mapped(ldr, elf->st_value);
+    return (section->sh_flags & SHF_ALLOC) && !(section->sh_flags & SHF_TLS);
 }
 
 const loader_symbol_t *loader_symbol_at(const loader_t *ldr, Elf64_Addr vaddr,
@@ -455,7 +489,9 @@ const loader_symbol_t *loader_symbol_at(const loader_t *ldr, Elf64_Addr vaddr,
     for (size_t i = 0; i < ldr->symbol_count; i++) {
         const loader_symbol_t *symbol = &ldr->symbols[i];
         const Elf64_Sym *elf = &symbol->elf;
-        if (!has_image_address(ldr, symbol) || vaddr < elf->st_value ||
+        if (!*symbol->name || ELF64_ST_TYPE(elf->st_info) == STT_NOTYPE ||
+            !loader_symbol_has_image_definition(ldr, symbol) ||
+            !address_is_mapped(ldr, elf->st_value) || vaddr < elf->st_value ||
             elf->st_size > UINT64_MAX - elf->st_value)
             continue;
         uint64_t delta = vaddr - elf->st_value;

@@ -13,6 +13,8 @@
 #include <unistd.h>
 #include <locale.h>
 #include "a64/a64.h"
+#include "cli/internal/cfg.h"
+#include "cli/internal/cfg_graph.h"
 #include "cli/internal/disassemble.h"
 #include "cli/internal/pager.h"
 #include "cli/internal/splash.h"
@@ -29,8 +31,6 @@
 #include "base/log.h"
 #include "loader/loader.h"
 
-
-static int elf_loaded = 0;
 
 /**
  * Show or change the process-wide minimum logging severity.
@@ -73,38 +73,71 @@ static int cmd_loglevel(int argc, char **argv, err_t *err) {
 }
 
 /**
- * Load the ELF file named by a CLI argument.
+ * Load a source file in the format selected by the command.
  *
  * @param ldr Loader to populate.
- * @param argv Command arguments, with the filename at index 1.
+ * @param argc Number of command tokens, including load.
+ * @param argv Tokens containing one ELF filename or --raw, filename, and base.
  * @param err Error object populated on failure.
  * @return SUCCESS, or FAILURE with err populated. The command loop also checks
  *         stdout/stderr errors; output may be partial on failure.
  */
-static int cmd_load_elf(loader_t *ldr, char **argv, err_t *err) {
-    char *filename = argv[1];
-    if (loader_load_elf(ldr, filename, err) != SUCCESS) {
+static int cmd_load(loader_t *ldr, int argc, char **argv, err_t *err) {
+    bool raw = strcmp(argv[1], "--raw") == 0;
+    if ((!raw && argc != 2) || (raw && argc != 4)) {
+        err_set(err, ERR_BAD_INPUT, "usage: %s", cli_find_command("load")->usage);
         return FAILURE;
     }
 
-    elf_loaded = 1;
+    const char *filename = argv[raw ? 2 : 1];
+    int status;
+    if (raw) {
+        uint64_t base;
+        if (cli_parse_unsigned(argv[3], &base) != SUCCESS) {
+            err_set(err, ERR_BAD_INPUT, "invalid raw load base '%s'", argv[3]);
+            return FAILURE;
+        }
+        status = loader_load_raw(ldr, filename, base, err);
+    } else {
+        status = loader_load_elf(ldr, filename, err);
+    }
+    if (status != SUCCESS)
+        return FAILURE;
 
     log_info(LOG_CLI, "file loaded: %s", filename);
     return SUCCESS;
 }
 
 /**
- * Print ELF metadata selected by a CLI argument.
+ * Require a loaded image before an inspection command.
+ * @param ldr Borrowed loader owned by main.
+ * @param err Optional diagnostic for an empty loader.
+ * @return SUCCESS for a loaded image, or FAILURE otherwise.
+ */
+static int require_image(const loader_t *ldr, err_t *err) {
+    if (ldr->format == LOADER_IMAGE_NONE) {
+        err_set(err, ERR_ELF_NOT_LOADED, "no image is loaded");
+        return FAILURE;
+    }
+    return SUCCESS;
+}
+
+/**
+ * Print image metadata selected by a CLI argument.
  *
- * @param ldr Loader containing the ELF metadata.
+ * @param ldr Loader containing the current image.
  * @param argv Command arguments, with the metadata type at index 1.
  * @param err Error object populated on failure.
  * @return SUCCESS, or FAILURE with err populated. The command loop also checks
  *         stdout/stderr errors; output may be partial on failure.
  */
 static int cmd_print(loader_t *ldr, char **argv, err_t *err) {
-    if (!elf_loaded) {
-        err_set(err, ERR_ELF_NOT_LOADED, "no ELF is loaded");
+    if (require_image(ldr, err) != SUCCESS)
+        return FAILURE;
+    if (ldr->format == LOADER_IMAGE_RAW &&
+        (strcmp(argv[1], "ehdr") == 0 || strcmp(argv[1], "phdrs") == 0 ||
+         strcmp(argv[1], "sections") == 0 || strcmp(argv[1], "relocs") == 0)) {
+        err_set(err, ERR_UNSUPP, "raw images have no ELF metadata for 'print %s'", argv[1]);
         return FAILURE;
     }
 
@@ -119,67 +152,90 @@ static int cmd_print(loader_t *ldr, char **argv, err_t *err) {
         return loader_fprint_maps(stdout, ldr, err);
     if (strcmp(argv[1], "sections") == 0)
         return loader_fprint_sections(stdout, ldr, err);
+    if (strcmp(argv[1], "relocs") == 0)
+        return loader_fprint_relocations(stdout, ldr, err);
 
-    err_set(err, ERR_BAD_INPUT, "usage: print <ehdr|phdrs|image|maps|sections>");
+    err_set(err, ERR_BAD_INPUT, "usage: %s", cli_find_command("print")->usage);
     return FAILURE;
 }
 
 /**
  * List usable symbol names with optional prefix/type/limit filters.
  *
+ * @param out Borrowed output stream selected by the pager.
  * @param ldr Borrowed current image.
  * @param argc Number of command tokens, including symbols.
  * @param argv Tokens containing paired filters; borrowed during formatting.
  * @param err Optional error output, including malformed filters/no loaded image.
  * @return SUCCESS or FAILURE; output may be partial on stream/interruption errors.
  */
-static int cmd_symbols(loader_t *ldr, int argc, char **argv, err_t *err) {
+static int cmd_symbols(FILE *out, loader_t *ldr, int argc, char **argv, err_t *err) {
     cli_symbol_options_t options;
     if (cli_parse_symbol_options(argc, argv, &options, err) != SUCCESS)
         return FAILURE;
-    if (!elf_loaded) {
-        err_set(err, ERR_ELF_NOT_LOADED, "no ELF is loaded");
+    if (require_image(ldr, err) != SUCCESS)
         return FAILURE;
-    }
-    return cli_fprint_symbols(stdout, ldr, &options, err);
+    return cli_fprint_symbols(out, ldr, &options, err);
 }
 
 /**
- * Read and print bytes from a virtual address or symbol supplied by the user.
+ * Display bytes or consecutive unsigned integers from a virtual address or symbol.
  *
- * @param ldr Loader containing the mapped ELF segments.
- * @param argc Number of command arguments.
- * @param argv Command arguments containing the address and optional size.
+ * @param ldr Loader containing the mapped image.
+ * @param argc Number of tokens, including read.
+ * @param argv Command tokens containing the address, optional count, and optional format.
  * @param err Error object populated on failure.
  * @return SUCCESS, or FAILURE with err populated. The command loop also checks
  *         stdout/stderr errors; output may be partial on failure.
  */
 static int cmd_read(loader_t *ldr, int argc, char **argv, err_t *err) {
     Elf64_Addr vaddr;
-    size_t size = 4;
 
-    if (!elf_loaded) {
-        err_set(err, ERR_ELF_NOT_LOADED, "no ELF is loaded");
+    if (require_image(ldr, err) != SUCCESS)
         return FAILURE;
-    }
 
     if (cli_resolve_address(ldr, argv[1], &vaddr, err) != SUCCESS) {
         return FAILURE;
     }
 
-    if (argc == 3) {
-        uint64_t requested_size;
-        // Validate before narrowing to size_t or writing into the fixed buffer.
-        if (cli_parse_unsigned(argv[2], &requested_size) != SUCCESS ||
-            requested_size > CLI_READ_MAX_BYTES) {
-            err_set(err, ERR_BAD_INPUT, "invalid size '%s' (expected 0..%d)",
-                    argv[2], CLI_READ_MAX_BYTES);
+    if (argc == 2)
+        return cli_fprint_memory(stdout, ldr, vaddr, 4, err);
+
+    const char *format = argv[argc - 1];
+    size_t width = 0;
+    if (strcmp(format, "--u16") == 0)
+        width = sizeof(uint16_t);
+    else if (strcmp(format, "--u32") == 0)
+        width = sizeof(uint32_t);
+    else if (strcmp(format, "--u64") == 0)
+        width = sizeof(uint64_t);
+
+    if (width != 0) {
+        uint64_t count = 1;
+        size_t max_count = CLI_READ_MAX_BYTES / width;
+        if (argc == 4 && (cli_parse_unsigned(argv[2], &count) != SUCCESS ||
+                          count == 0 || count > max_count)) {
+            err_set(err, ERR_BAD_INPUT,
+                    "invalid count '%s' (expected 1..%zu)", argv[2], max_count);
             return FAILURE;
         }
-        size = (size_t)requested_size;
+        return cli_fprint_memory_unsigned(stdout, ldr, vaddr, width, (size_t)count, err);
     }
 
-    return cli_fprint_memory(stdout, ldr, vaddr, size, err);
+    if (argc != 3) {
+        err_set(err, ERR_BAD_INPUT, "usage: %s", cli_find_command("read")->usage);
+        return FAILURE;
+    }
+    uint64_t requested_size;
+    // Validate before narrowing to size_t or writing into the fixed buffer.
+    if (cli_parse_unsigned(argv[2], &requested_size) != SUCCESS ||
+        requested_size > CLI_READ_MAX_BYTES) {
+        err_set(err, ERR_BAD_INPUT,
+                "invalid size '%s' (expected 0..%d, --u16, --u32, or --u64)",
+                argv[2], CLI_READ_MAX_BYTES);
+        return FAILURE;
+    }
+    return cli_fprint_memory(stdout, ldr, vaddr, (size_t)requested_size, err);
 }
 
 /**
@@ -189,7 +245,7 @@ static int cmd_read(loader_t *ldr, int argc, char **argv, err_t *err) {
  * little-endian word. The decoder interprets it, and the formatter renders
  * the resulting a64_insn_t. No instruction is executed.
  *
- * @param ldr Loader containing the mapped ELF segments.
+ * @param ldr Loader containing the mapped image.
  * @param argv Command arguments containing the instruction address.
  * @param err Error object populated on failure.
  * @return SUCCESS, or FAILURE with err populated. The command loop also checks
@@ -200,10 +256,8 @@ static int cmd_decode(loader_t *ldr, char **argv, err_t *err) {
     uint32_t word;
     a64_insn_t insn;
 
-    if (!elf_loaded) {
-        err_set(err, ERR_ELF_NOT_LOADED, "no ELF is loaded");
+    if (require_image(ldr, err) != SUCCESS)
         return FAILURE;
-    }
 
     if (cli_resolve_address(ldr, argv[1], &vaddr, err) != SUCCESS) {
         return FAILURE;
@@ -221,16 +275,41 @@ static int cmd_decode(loader_t *ldr, char **argv, err_t *err) {
 }
 
 /**
- * Disassemble an entire exact named function, or an explicit linear word count.
+ * Inspect an AArch64 system register and an optional user-supplied value.
+ *
+ * @param argc Number of command tokens, including sysreg.
+ * @param argv Register name or selector and optional unsigned 64-bit value.
+ * @param err Optional diagnostic for invalid inputs or output failure.
+ * @return SUCCESS or FAILURE. Stream errors can leave partial output.
+ */
+static int cmd_sysreg(int argc, char **argv, err_t *err) {
+    a64_system_register_t reg;
+    if (!a64_parse_system_register(argv[1], &reg)) {
+        err_set(err, ERR_BAD_INPUT, "unknown A64 system register or invalid selector (see help sysreg)");
+        return FAILURE;
+    }
+
+    uint64_t value;
+    if (argc == 2)
+        return a64_fprint_system_register(stdout, &reg, NULL, err);
+    if (cli_parse_unsigned(argv[2], &value) != SUCCESS) {
+        err_set(err, ERR_BAD_INPUT, "invalid unsigned 64-bit system-register value");
+        return FAILURE;
+    }
+    return a64_fprint_system_register(stdout, &reg, &value, err);
+}
+
+/**
+ * Disassemble an ELF image's executable ranges, a function, or a linear scan.
  *
  * Without a count, ordinary function symbols use their recorded extent. Other
- * addresses retain the 16-word default. An explicit count always selects the
- * linear scan, even when the address token names a function.
+ * addresses select the remaining executable ranges or mapped memory. An
+ * explicit count selects a bounded linear scan, even for a function name.
  *
  * @param out Borrowed output stream, captured for interactive paging.
  * @param ldr Loader supplying the mapped image and optional symbol metadata.
  * @param argc Number of command tokens, including the command itself.
- * @param argv Tokens containing the address and optional instruction count.
+ * @param argv Tokens containing --all or an address and optional word count.
  * @param err Error object populated on failure. Earlier rows remain
  *            visible if fetching or printing fails partway through the scan.
  * @return SUCCESS, or FAILURE with err populated. The command loop also checks
@@ -238,11 +317,16 @@ static int cmd_decode(loader_t *ldr, char **argv, err_t *err) {
  */
 static int cmd_disassemble(FILE *out, loader_t *ldr, int argc, char **argv, err_t *err) {
     Elf64_Addr address;
-    uint64_t count = CLI_DISASSEMBLE_DEFAULT_COUNT;
+    uint64_t count = 0;
 
-    if (!elf_loaded) {
-        err_set(err, ERR_ELF_NOT_LOADED, "no ELF is loaded");
+    if (require_image(ldr, err) != SUCCESS)
         return FAILURE;
+    if (strcmp(argv[1], "--all") == 0) {
+        if (argc != 2) {
+            err_set(err, ERR_BAD_INPUT, "disassemble --all takes no instruction count");
+            return FAILURE;
+        }
+        return cli_disassemble_elf(out, ldr, err);
     }
     if (argc == 3 &&
         (cli_parse_unsigned(argv[2], &count) != SUCCESS || count == 0 ||
@@ -260,16 +344,77 @@ static int cmd_disassemble(FILE *out, loader_t *ldr, int argc, char **argv, err_
     if (cli_resolve_address(ldr, argv[1], &address, err) != SUCCESS) {
         return FAILURE;
     }
+    if (argc == 2)
+        return cli_disassemble_from_address(out, ldr, address, err);
     return cli_fprint_disassembly(out, ldr, address, (size_t)count, err);
 }
 
-#define CLI_VERSION "0.1.0"
+/**
+ * Present command output, giving a presentation failure priority.
+ *
+ * @param out Output stream returned by cli_pager_open().
+ * @param title Short pager status-line title.
+ * @param mode Text or diagram presentation.
+ * @param result Output generation result.
+ * @param err Generation diagnostic, replaced if presentation fails.
+ * @return The generation result, or FAILURE if presentation fails.
+ */
+static int present_output(FILE *out, const char *title, cli_pager_mode_t mode,
+                          int result, err_t *err) {
+    err_t presentation_error = {0};
+    if (cli_pager_close(out, title, mode, &presentation_error) != SUCCESS) {
+        *err = presentation_error;
+        return FAILURE;
+    }
+    return result;
+}
+
+/**
+ * Resolve a CLI entry address and display its bounded control-flow graph.
+ *
+ * @param ldr Borrowed current image.
+ * @param argc Number of tokens, including the command itself.
+ * @param argv Tokens containing the entry, optional fetch limit and graph flag.
+ * @param interactive Whether terminal dimensions and paging are available.
+ * @param err Error output for invalid arguments, graph build, or display errors.
+ * @return SUCCESS or FAILURE, possibly with partial output on a display error.
+ */
+static int cmd_cfg(loader_t *ldr, int argc, char **argv, bool interactive, err_t *err) {
+    if (require_image(ldr, err) != SUCCESS)
+        return FAILURE;
+
+    cli_cfg_args_t args;
+    if (cli_cfg_parse_args(argc - 1, argv + 1, &args, err) != SUCCESS)
+        return FAILURE;
+    if (args.graph && cli_cfg_graph_check_locale(err) != SUCCESS)
+        return FAILURE;
+
+    Elf64_Addr address;
+    if (cli_resolve_address(ldr, args.entry, &address, err) != SUCCESS)
+        return FAILURE;
+    FILE *out = cli_pager_open(interactive, err);
+    if (out == NULL)
+        return FAILURE;
+    size_t columns = args.graph ? cli_pager_columns(interactive) : 0;
+    int result = cli_fprint_cfg(out, ldr, address, args.instruction_limit, columns, err);
+    if (args.graph && (result != SUCCESS || cli_interrupt_requested())) {
+        // Discard a cancelled or incomplete diagram before entering the pager.
+        if (out != stdout)
+            fclose(out);
+        return result;
+    }
+    const char *title = args.graph ? "Control-flow diagram" : "Control-flow graph";
+    return present_output(out, title, args.graph ? CLI_PAGER_DIAGRAM : CLI_PAGER_TEXT, result, err);
+}
+
+#define CLI_VERSION "0.2.0"
 
 typedef struct {
     bool help;
     bool version;
     bool batch;
     const char *script;
+    const char *disassemble_path;
     log_level_t log_level;
 } cli_options_t;
 
@@ -299,6 +444,12 @@ static int cli_parse_options(int argc, char **argv, cli_options_t *options,
             }
             parsed.script = argv[++i];
             parsed.batch = true;
+        } else if (strcmp(argv[i], "-d") == 0 || strcmp(argv[i], "--disassemble") == 0) {
+            if (i + 1 >= argc || parsed.disassemble_path != NULL) {
+                err_set(err, ERR_BAD_INPUT, "-d/--disassemble requires one ELF filename");
+                return FAILURE;
+            }
+            parsed.disassemble_path = argv[++i];
         } else if (strcmp(argv[i], "--log-level") == 0) {
             if (++i >= argc) {
                 err_set(err, ERR_BAD_INPUT, "--log-level requires debug, info, or error");
@@ -319,6 +470,10 @@ static int cli_parse_options(int argc, char **argv, cli_options_t *options,
             return FAILURE;
         }
     }
+    if (parsed.disassemble_path != NULL && parsed.script != NULL) {
+        err_set(err, ERR_BAD_INPUT, "-d/--disassemble and --script are mutually exclusive");
+        return FAILURE;
+    }
     *options = parsed;
     return SUCCESS;
 }
@@ -330,12 +485,13 @@ static int cli_parse_options(int argc, char **argv, cli_options_t *options,
  */
 static void cli_print_usage(FILE *out) {
     fputs("Usage: briareos [--help] [--version] [--log-level LEVEL] "
-          "[--batch] [--script FILE]\n"
+          "[--batch] [--script FILE | -d FILE]\n"
           "  --help             show startup options and command help\n"
           "  --version          show the program version\n"
           "  --log-level LEVEL  debug, info (default), or error\n"
           "  --batch            read commands from stdin without a banner/prompt\n"
           "  --script FILE      read a command file (- for stdin); implies batch\n"
+          "  -d, --disassemble FILE  disassemble executable ELF ranges to stdout\n"
           "Piped stdin also selects batch mode. Command errors continue; any\n"
           "failure gives status 1. Bad options give status 2; batch SIGINT gives 130.\n"
           "I/O errors stop. Interactive Ctrl-C cancels the current command.\n",
@@ -392,7 +548,7 @@ static int cli_resume_after_interrupt(FILE *input, err_t *err) {
  *
  * @param ldr Stable loader object owned by main.
  * @param line Mutable input, compacted in place by the literal tokenizer.
- * @param interactive Whether terminal help/disassembly may use a pager.
+ * @param interactive Whether long terminal output may use a pager.
  * @param done Set to true only by a valid exit command; otherwise unchanged.
  * @param err Error output, including command, parsing, and arity failures.
  * @return SUCCESS or FAILURE. Output can be partial on a command failure.
@@ -416,11 +572,13 @@ static int cli_execute_line(loader_t *ldr, char *line, bool interactive, bool *d
     }
     switch (command->id) {
         case CLI_COMMAND_LOGLEVEL: return cmd_loglevel(argc, argv, err);
-        case CLI_COMMAND_LOAD: return cmd_load_elf(ldr, argv, err);
+        case CLI_COMMAND_LOAD: return cmd_load(ldr, argc, argv, err);
         case CLI_COMMAND_PRINT: return cmd_print(ldr, argv, err);
-        case CLI_COMMAND_SYMBOLS: return cmd_symbols(ldr, argc, argv, err);
         case CLI_COMMAND_READ: return cmd_read(ldr, argc, argv, err);
         case CLI_COMMAND_DECODE: return cmd_decode(ldr, argv, err);
+        case CLI_COMMAND_SYSREG: return cmd_sysreg(argc, argv, err);
+        case CLI_COMMAND_CFG: return cmd_cfg(ldr, argc, argv, interactive, err);
+        case CLI_COMMAND_SYMBOLS:
         case CLI_COMMAND_HELP:
         case CLI_COMMAND_DISASSEMBLE: {
             FILE *out = cli_pager_open(interactive, err);
@@ -430,19 +588,16 @@ static int cli_execute_line(loader_t *ldr, char *line, bool interactive, bool *d
             const char *title;
             if (command->id == CLI_COMMAND_HELP) {
                 title = "Help";
-                result = cli_fprint_help(out, argc == 2 ? argv[1] : NULL, err);
+                result = cli_fprint_help(out, argc >= 2 ? argv[1] : NULL,
+                                         argc == 3 ? argv[2] : NULL, err);
+            } else if (command->id == CLI_COMMAND_SYMBOLS) {
+                title = "Symbols";
+                result = cmd_symbols(out, ldr, argc, argv, err);
             } else {
                 title = "Disassembly";
                 result = cmd_disassemble(out, ldr, argc, argv, err);
             }
-            // Present partial output too, preserving the original command error
-            // unless presenting that output itself fails.
-            err_t presentation_error = {0};
-            if (cli_pager_close(out, title, &presentation_error) != SUCCESS) {
-                *err = presentation_error;
-                return FAILURE;
-            }
-            return result;
+            return present_output(out, title, CLI_PAGER_TEXT, result, err);
         }
         case CLI_COMMAND_EXIT:
             *done = true;
@@ -453,13 +608,13 @@ static int cli_execute_line(loader_t *ldr, char *line, bool interactive, bool *d
 }
 
 /**
- * Run interactive or batch inspection with one resource-cleanup path.
+ * Run interactive, batch, or direct ELF inspection with one cleanup path.
  *
  * @param argc Process argument count.
  * @param argv Process arguments, parsed before opening a script or loading ELF.
- * @return 0 for success (including interactive recovery), 1 for batch command
- *         or fatal I/O failures, 2 for invalid startup options, or 130 for SIGINT
- *         in batch mode. Interactive SIGINT cancels input/current work.
+ * @return 0 for success (including interactive recovery), 1 for command or
+ *         fatal I/O failures, 2 for invalid startup options, or 130 for SIGINT
+ *         during noninteractive execution. Interactive SIGINT cancels current work.
  */
 int main(int argc, char **argv) {
     err_t err;
@@ -499,7 +654,7 @@ int main(int argc, char **argv) {
     if (options.help || options.version) {
         if (options.help) {
             cli_print_usage(stdout);
-            if (cli_fprint_help(stdout, NULL, &err) != SUCCESS) {
+            if (cli_fprint_help(stdout, NULL, NULL, &err) != SUCCESS) {
                 log_err(LOG_CLI, &err);
                 status = 1;
             }
@@ -511,6 +666,16 @@ int main(int argc, char **argv) {
     if (cli_interrupt_init(&err) != SUCCESS) {
         log_err(LOG_CLI, &err);
         status = 1;
+        goto cleanup;
+    }
+    if (options.disassemble_path != NULL) {
+        int result = loader_load_elf(&ldr, options.disassemble_path, &err);
+        if (result == SUCCESS && !cli_interrupt_requested())
+            result = cli_disassemble_elf(stdout, &ldr, &err);
+        if (result != SUCCESS && !cli_interrupt_requested()) {
+            log_err(LOG_CLI, &err);
+            status = 1;
+        }
         goto cleanup;
     }
     if (options.script != NULL && strcmp(options.script, "-") != 0) {
@@ -606,7 +771,7 @@ interrupted:
     }
 
 cleanup:
-    loader_unload_elf(&ldr);
+    loader_unload(&ldr);
     cli_history_close(&history);
     cli_editor_close(&editor);
     if (input != NULL && input != stdin && fclose(input) != 0) {
@@ -614,7 +779,10 @@ cleanup:
         log_err(LOG_CLI, &err);
         status = 1;
     }
-    if (cli_flush_output(&err) != SUCCESS)
+    int output_status = cli_flush_output(&err);
+    if (!interactive && cli_interrupt_requested())
+        status = 130;
+    else if (output_status != SUCCESS)
         status = 1;
     if (cli_interrupt_shutdown(&err) != SUCCESS) {
         log_err(LOG_CLI, &err);

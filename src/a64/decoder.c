@@ -234,6 +234,10 @@ static int decode_memory_offset(
     a64_memory_offset_t *offset,
     err_t *err) {
     switch (desc->kind) {
+        case A64_MEMORY_OFFSET_DESC_NONE:
+            offset->kind = A64_MEMORY_OFFSET_NONE;
+            return SUCCESS;
+
         case A64_MEMORY_OFFSET_DESC_IMMEDIATE:
             offset->kind = A64_MEMORY_OFFSET_IMMEDIATE;
             return decode_integer(&desc->data.immediate, word,
@@ -472,6 +476,38 @@ static int decode_simd_immediate(const a64_simd_modified_immediate_desc_t *desc,
 }
 
 /**
+ * Decode the contiguous o0:op1:CRn:CRm:op2 system-register selector.
+ *
+ * @param desc Operand recipe locating the 15 selector bits in the word.
+ * @param word Raw instruction word.
+ * @param reg Caller-owned decoded selector, preserved on failure.
+ * @param err Optional error output for invalid recipe metadata.
+ * @return SUCCESS or FAILURE with ERR_INTERNAL.
+ */
+static int decode_system_register(const a64_operand_desc_t *desc, uint32_t word,
+                                  a64_system_register_t *reg, err_t *err) {
+    uint32_t selector;
+    if (desc->data.system_reg.width != A64_SYSTEM_REGISTER_FIELD_WIDTH ||
+        (desc->access != A64_ACCESS_READ && desc->access != A64_ACCESS_WRITE)) {
+        err_set(err, ERR_INTERNAL, "invalid A64 system-register recipe");
+        return FAILURE;
+    }
+    if (extract_field(word, desc->data.system_reg.lsb, desc->data.system_reg.width,
+                      &selector, err) != SUCCESS)
+        return FAILURE;
+
+    /* The two-bit architectural op0 is the fixed bit 1 followed by o0. */
+    *reg = (a64_system_register_t){
+        .op0 = 2U | (selector >> 14),
+        .op1 = (selector >> 11) & 7U,
+        .crn = (selector >> 7) & 15U,
+        .crm = (selector >> 3) & 15U,
+        .op2 = selector & 7U
+    };
+    return SUCCESS;
+}
+
+/**
  * Interpret one tagged operand recipe into a public operand value.
  *
  * @param operand_desc Table recipe for extraction and interpretation.
@@ -489,11 +525,37 @@ static int decode_operand(
     err_t *err) {
     int64_t displacement;
     uint32_t condition;
+    uint32_t control_register;
 
     decoded_operand->kind = operand_desc->kind;
     decoded_operand->access = operand_desc->access;
 
     switch (operand_desc->kind) {
+        case A64_OPERAND_CONTROL_REGISTER:
+            if (operand_desc->data.control_reg.width != 4 || operand_desc->access != A64_ACCESS_READ) {
+                err_set(err, ERR_INTERNAL, "invalid A64 control-register selector recipe");
+                return FAILURE;
+            }
+            if (extract_field(word, operand_desc->data.control_reg.lsb,
+                              operand_desc->data.control_reg.width, &control_register, err) != SUCCESS)
+                return FAILURE;
+            decoded_operand->value.control_reg = (uint8_t)control_register;
+            return SUCCESS;
+
+        case A64_OPERAND_SYSTEM_REGISTER:
+            return decode_system_register(operand_desc, word, &decoded_operand->value.system_reg, err);
+
+        case A64_OPERAND_PSTATE_FIELD: {
+            a64_pstate_field_t field = operand_desc->data.pstate_field;
+            a64_access_t access = a64_pstate_field_access(field);
+            if (access == A64_ACCESS_NONE || operand_desc->access != access) {
+                err_set(err, ERR_INTERNAL, "invalid A64 PSTATE field recipe");
+                return FAILURE;
+            }
+            decoded_operand->value.pstate_field = field;
+            return SUCCESS;
+        }
+
         case A64_OPERAND_SIMD_MODIFIED_IMMEDIATE:
             return decode_simd_immediate(&operand_desc->data.simd_modified_imm, word,
                                           &decoded_operand->value.simd_modified_imm, err);
@@ -515,6 +577,10 @@ static int decode_operand(
                                             &decoded_operand->value.extended_reg, err);
 
         case A64_OPERAND_IMMEDIATE:
+            if (operand_desc->uses_immediate_literal) {
+                decoded_operand->value.imm = operand_desc->data.immediate_literal;
+                return SUCCESS;
+            }
             return decode_integer(&operand_desc->data.immediate, word,
                                   &decoded_operand->value.imm, err);
 
@@ -589,7 +655,9 @@ static int decode_operand(
             if (operand_desc->data.memory.offset.kind !=
                     A64_MEMORY_OFFSET_DESC_IMMEDIATE &&
                 operand_desc->data.memory.offset.kind !=
-                    A64_MEMORY_OFFSET_DESC_REGISTER) {
+                    A64_MEMORY_OFFSET_DESC_REGISTER &&
+                operand_desc->data.memory.offset.kind !=
+                    A64_MEMORY_OFFSET_DESC_NONE) {
                 err_set(err, ERR_INTERNAL,
                         "invalid A64 memory-offset metadata");
                 return FAILURE;

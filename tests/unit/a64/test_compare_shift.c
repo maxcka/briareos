@@ -116,7 +116,7 @@ static void test_shifted_arithmetic(void) {
 /** Nearby valid families remain unsupported; failures never publish output. */
 static void test_neighbors(void) {
     const uint32_t words[] = {
-        UINT32_C(0x1ac22020)  // Variable LSL remains outside this slice.
+        UINT32_C(0x1ac22820)  // Variable ASR remains unsupported.
     };
     for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
         a64_insn_t insn, snapshot;

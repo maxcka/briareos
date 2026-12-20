@@ -37,8 +37,45 @@ from schema import MAX_ADDRESS_FIELDS, MAX_OPERANDS, ValidationError, load_datab
 from emitter import render
 
 
+def remove_exclusive_memory(document):
+    """Prune base-only memory introduced in schema v12 for compatibility checks."""
+    opcodes = {'LDAXR', 'STXR', 'STLR'}
+    document['opcodes'] = [opcode for opcode in document['opcodes'] if opcode not in opcodes]
+    document['encodings'] = [entry for entry in document['encodings'] if entry['opcode'] not in opcodes]
+    for root in document['roots']:
+        if root['name'] == 'load_store':
+            root['children'] = [node for node in root['children'] if node['name'] != 'exclusive_and_ordered']
+
+
+def remove_system_operations(document):
+    """Restore the branch/system tree before the v11 system operations."""
+    remove_exclusive_memory(document)
+    opcodes = {'ISB', 'DSB', 'HINT', 'SYS'}
+    document['opcodes'] = [opcode for opcode in document['opcodes'] if opcode not in opcodes]
+    document['encodings'] = [entry for entry in document['encodings'] if entry['opcode'] not in opcodes]
+    for root in document['roots']:
+        if root['name'] == 'branch_system':
+            root['children'] = [node for node in root['children']
+                                if node['name'] not in {'barriers', 'system_operations'}]
+            hints = next(node for node in root['children'] if node['name'] == 'hints')
+            hints.update(name='nop', mask='0xffffffff', encodings=['NOP'])
+
+
+def remove_system_access(document):
+    """Keep the production inputs that predate v10 system-access recipes."""
+    remove_system_operations(document)
+    opcodes = {'MRS', 'MSR'}
+    document['opcodes'] = [opcode for opcode in document['opcodes'] if opcode not in opcodes]
+    document['encodings'] = [entry for entry in document['encodings'] if entry['opcode'] not in opcodes]
+    for root in document['roots']:
+        if root['name'] == 'branch_system':
+            root['children'] = [node for node in root['children']
+                                if node['name'] not in {'system_register_transfer', 'pstate_immediate'}]
+
+
 def remove_modified_operands(document):
-    """Prune only v9 immediates so v8 metadata can be compared byte for byte."""
+    """Prune operands newer than v8 for byte-for-byte comparisons."""
+    remove_system_access(document)
     removed = {entry['id'] for entry in document['encodings']
                if any(op['kind'] == 'simd_modified_immediate' for op in entry['operands'])}
     document['encodings'] = [entry for entry in document['encodings'] if entry['id'] not in removed]
@@ -143,20 +180,21 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(outputs), 5)
         # All versions must interpret the original recipes identically. The
         # production immediate family now also includes v3-only address data.
-        for version in range(2, 10):
+        for version in range(2, 13):
             self.document['schema_version'] = version
             self.assertEqual(outputs, render(validate_database(self.document)))
-        # Direct, conditional, and compare branches use existing v1 recipes. Their
-        # generated family must be identical under either schema version.
+        # Branches and SMC use existing v1 recipes. Their generated family
+        # must be identical under either schema version.
         branches = json.loads((REPO / 'isa/a64/encodings.json').read_text())
-        branches['schema_version'] = 1
-        branches['opcodes'] = ['B', 'BL', 'CBZ', 'CBNZ', 'BR', 'BLR', 'RET', 'NOP', 'TBZ', 'TBNZ']
+        remove_system_access(branches)
+        branches['opcodes'] = ['B', 'BL', 'CBZ', 'CBNZ', 'BR', 'BLR', 'RET', 'NOP',
+                               'TBZ', 'TBNZ', 'ERET', 'SMC']
         branches['encodings'] = [entry for entry in branches['encodings']
                                  if entry['opcode'] in branches['opcodes']]
         branches['roots'] = branches['roots'][1:2]
         outputs = render(validate_database(branches))
-        family = 'src/a64/generated/a64_tables_branch_system.c'
-        self.assertEqual(outputs[family], (REPO / family).read_text())
+        branches['schema_version'] = 1
+        self.assertEqual(outputs, render(validate_database(branches)))
         # Immediate memory and the symbolic writeback hook were present in v1. Check that
         # nested base/offset emission does not depend on the version upgrade.
         memory = json.loads((REPO / 'isa/a64/encodings.json').read_text())
@@ -253,6 +291,7 @@ class GeneratorTests(unittest.TestCase):
 
     def remove_simd_operands(self, document):
         """Retain only pre-v8 recipes and prune their empty dispatch nodes."""
+        remove_system_access(document)
         removed = {entry['id'] for entry in document['encodings']
                    if any(op['kind'] == 'simd_register' or
                           (op['kind'] == 'memory' and op['access_width'] == 256)
@@ -282,6 +321,117 @@ class GeneratorTests(unittest.TestCase):
         expected = render(validate_database(document))
         document['schema_version'] = 8
         self.assertEqual(expected, render(validate_database(document)))
+
+    def test_version_nine_compatibility(self):
+        """V10 leaves emission of earlier production recipes byte for byte identical."""
+        document = copy.deepcopy(self.document)
+        remove_system_access(document)
+        expected = render(validate_database(document))
+        document['schema_version'] = 9
+        self.assertEqual(expected, render(validate_database(document)))
+
+    def test_version_ten_compatibility(self):
+        """V11 emits pre-existing v10 recipes identically."""
+        document = copy.deepcopy(self.document)
+        remove_system_operations(document)
+        expected = render(validate_database(document))
+        document['schema_version'] = 10
+        self.assertEqual(expected, render(validate_database(document)))
+
+    def test_version_eleven_compatibility(self):
+        """V12 preserves emission of earlier memory and instruction recipes."""
+        document = copy.deepcopy(self.document)
+        remove_exclusive_memory(document)
+        expected = render(validate_database(document))
+        document['schema_version'] = 11
+        self.assertEqual(expected, render(validate_database(document)))
+
+    def test_base_only_memory_schema(self):
+        """Require no offset bits or writeback, and gate new metadata on v12."""
+        memory = self.memory_operand()
+        memory['offset'] = dict(kind='none')
+        entry = self.single_encoding([memory])
+        self.document['schema_version'] = 12
+        validate_database(self.document)
+        self.reject(['schema_version'], 11, 'expected one of')
+        base = ['encodings', 0, 'operands', 0]
+        self.reject(base + ['offset'], dict(kind='none', lsb=10, width=1), 'unknown fields')
+        self.reject(base + ['base_access'], 'read_write', 'expected one of')
+        memory.update(mode='pre_index', base_access='read_write')
+        with self.assertRaisesRegex(ValidationError, 'base-only memory cannot use writeback'):
+            validate_database(self.document)
+        memory.update(mode='offset', base_access='read', offset=dict(kind='immediate', lsb=10, width=1))
+
+        entry['attributes'] = ['LOAD', 'ACQUIRE', 'EXCLUSIVE']
+        validate_database(self.document)
+        self.reject(['schema_version'], 11, 'expected one of')
+        entry['attributes'] = []
+        entry['hook'] = 'complete_ldaxr'
+        validate_database(self.document)
+        self.reject(['schema_version'], 11, 'expected one of')
+
+    def test_fixed_immediate_schema(self):
+        """Derive constants from fixed bits and reject variable or authored values."""
+        recipe = dict(kind='fixed_immediate', access='read', lsb=8, width=4)
+        self.single_encoding([recipe], '0xffffffff', '0xd5033b9f')
+        self.document['schema_version'] = 11
+        parsed = validate_database(self.document)
+        self.assertEqual(parsed['encodings'][0]['operands'][0]['literal'], 11)
+        self.assertNotIn('literal', recipe)
+        base = ['encodings', 0, 'operands', 0]
+        self.reject(['schema_version'], 10, 'expected one of')
+        self.reject(base + ['access'], 'write', 'expected one of')
+        self.reject(base + ['lsb'], 31, 'extends beyond')
+        self.reject(base + ['literal'], 15, 'unknown fields')
+        # Removing bit 10 from the local mask leaves a variable option bit,
+        # even though the enclosing dispatch node currently fixes it.
+        self.reject(['encodings', 0, 'mask'], '0xfffffbff', 'fixed by the encoding mask')
+
+    def test_control_register_schema(self):
+        """Require four read-only Cn/Cm selector bits in v11 inputs."""
+        recipe = dict(kind='control_register', access='read', lsb=12, width=4)
+        self.single_encoding([recipe])
+        self.document['schema_version'] = 11
+        validate_database(self.document)
+        base = ['encodings', 0, 'operands', 0]
+        self.reject(['schema_version'], 10, 'expected one of')
+        self.reject(base + ['width'], 5, 'width must be 4')
+        self.reject(base + ['access'], 'write', 'expected one of')
+        self.reject(base + ['lsb'], 23, 'fixed instruction bit')
+        self.document['encodings'][0]['operands'].append(copy.deepcopy(recipe))
+        with self.assertRaisesRegex(ValidationError, 'overlapping'):
+            validate_database(self.document)
+
+    def test_system_access_schema(self):
+        """Validate selector widths and overlaps plus fixed PSTATE fields and roles."""
+        recipe = dict(kind='system_register', access='read', lsb=5, width=15)
+        self.single_encoding([recipe])
+        self.document['schema_version'] = 10
+        validate_database(self.document)
+        for version in range(1, 10):
+            self.reject(['schema_version'], version, 'expected one of')
+        base = ['encodings', 0, 'operands', 0]
+        self.reject(base + ['width'], 16, 'width must be 15')
+        self.reject(base + ['lsb'], 20, 'extends beyond')
+        self.reject(base + ['lsb'], 10, 'fixed instruction bit')
+        self.reject(base + ['access'], 'read_write', 'expected one of')
+        self.document['encodings'][0]['operands'].append(
+            dict(kind='register', access='write', lsb=5, width=5, width_rule='64', reg31='zero'))
+        with self.assertRaisesRegex(ValidationError, 'overlapping'):
+            validate_database(self.document)
+
+        target = dict(kind='pstate_field', access='write', field='spsel')
+        immediate = dict(kind='immediate', access='read', lsb=8, width=1)
+        self.single_encoding([target, immediate])
+        self.document['schema_version'] = 10
+        validate_database(self.document)
+        self.reject(['schema_version'], 9, 'expected one of')
+        self.reject(base + ['access'], 'read', 'expected one of')
+        self.reject(base + ['field'], 'daifset', 'expected one of')
+        self.reject(base + ['field'], 'daifclr', 'expected one of')
+        target.update(field='daifclr', access='read_write')
+        immediate['width'] = 4
+        validate_database(self.document)
 
     def test_simd_modified_immediate_schema(self):
         """Reject malformed split fields and transformations, and freeze older versions."""
@@ -535,7 +685,9 @@ class GeneratorTests(unittest.TestCase):
              'STRB', 'LDRH', 'STRH', 'AND', 'ORR', 'EOR', 'ANDS', 'BIC', 'ORN', 'EON', 'BICS', 'SBFM',
              'BFM', 'UBFM', 'TBZ', 'TBNZ', 'CSEL', 'CSINC', 'MADD', 'MSUB', 'UMADDL', 'UMULH', 'SDIV',
              'UDIV', 'LDRSW', 'FMOV', 'FADD', 'FMUL', 'SCVTF', 'UCVTF', 'FCVTZS', 'MOVI', 'MVNI',
-             'ADDV', 'ADDP', 'SSHLL', 'SSHLL2', 'USHLL', 'USHLL2', 'UADDW', 'UADDW2']
+             'ADDV', 'ADDP', 'SSHLL', 'SSHLL2', 'USHLL', 'USHLL2', 'UADDW', 'UADDW2', 'MRS', 'MSR',
+             'ISB', 'DSB', 'HINT', 'SYS', 'ERET', 'CCMP', 'CCMN', 'CSINV', 'LSLV', 'LSRV',
+             'CLZ', 'RBIT', 'SMADDL', 'LDAXR', 'STXR', 'STLR', 'UDF', 'SMC']
         )
         self.assertEqual(result['encodings'][0]['mask'], 0x7f800000)
         self.assertEqual(result['encodings'][0]['operands'][2]['signed'], False)
@@ -552,7 +704,7 @@ class GeneratorTests(unittest.TestCase):
         # subTest labels failures while allowing the remaining cases to run.
         cases = [
             (['schema_version'], True, 'expected an integer'),
-            (['schema_version'], 10, 'expected an integer'),
+            (['schema_version'], 13, 'expected an integer'),
             (['roots'], {}, 'expected an array'),
             (['opcodes'], [], 'must not be empty'),
             (['opcodes'], ['ADD', 'ADD'], 'duplicate opcode'),
@@ -634,7 +786,7 @@ class GeneratorTests(unittest.TestCase):
     def test_examples(self):
         """Examples must have valid types, be unique, and match their path."""
         example = ['encodings', 0, 'examples', 0]
-        self.reject(example + ['word'], '0x0', 'does not match')
+        self.reject(example + ['word'], '0x02000000', 'does not match')
         self.reject(example + ['address'], '0x10000000000000000', 'expected an integer')
         self.reject(example + ['assembly'], '', 'nonempty assembly')
         self.reject(['encodings', 1, 'examples'], self.document['encodings'][0]['examples'],
@@ -710,7 +862,7 @@ class GeneratorTests(unittest.TestCase):
             # A different cwd must not change where the default input resolves.
             result = subprocess.run(cli, cwd=directory, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('validated 306 encodings, 5 roots', result.stdout)
+            self.assertIn('validated 335 encodings, 6 roots', result.stdout)
             source = Path(directory) / 'input.json'
             # These go through the actual JSON reader and CLI, because a
             # Python dict cannot represent duplicate keys or broken JSON syntax.
@@ -836,7 +988,7 @@ class EmitterTests(unittest.TestCase):
         self.assertEqual(source.count('.operand_descs = a64_generated_operands_adds_immediate,'), 2)
         self.assertIn('31=sf | 30:23=00100010 | 22=op2_shift | 21:10=op2 | 9:5=op1 | 4:0=op0', source)
         branch_source = outputs['src/a64/generated/a64_tables_branch_system.c']
-        self.assertEqual(branch_source.count('static const a64_operand_desc_t '), 5)
+        self.assertEqual(branch_source.count('static const a64_operand_desc_t '), 19)
         self.assertEqual(branch_source.count('.operand_descs = a64_generated_operands_b_immediate,'), 2)
         self.assertIn('31:26=000101 | 25:0=op0', branch_source)
         self.assertIn('31:26=100101 | 25:0=op0', branch_source)
@@ -847,7 +999,7 @@ class EmitterTests(unittest.TestCase):
                       '            .width = B_CONDITIONAL_OP1_WIDTH,\n'
                       '        },', branch_source)
         memory_source = outputs['src/a64/generated/a64_tables_load_store.c']
-        self.assertEqual(memory_source.count('static const a64_operand_desc_t '), 125)
+        self.assertEqual(memory_source.count('static const a64_operand_desc_t '), 128)
         self.assertIn('21:10=op1_offset | 9:5=op1_base | 4:0=op0', memory_source)
         self.assertIn('20:12=op1_offset | 11:10=01 | 9:5=op1_base | 4:0=op0', memory_source)
         self.assertEqual(memory_source.count('.hook = a64_validate_ldr_writeback,'), 8)
@@ -900,9 +1052,9 @@ class EmitterTests(unittest.TestCase):
         raw = copy.deepcopy(self.raw)
         raw['opcodes'].append('FUTURE')
         raw['encodings'].append(dict(id='FUTURE_ENCODING', opcode='FUTURE',
-                                     mask='0xff000000', value='0x00000000',
+                                     mask='0xff000000', value='0x02000000',
                                      attributes=[], operands=[]))
-        raw['roots'].append(dict(name='future', mask='0xff000000', value='0x00000000',
+        raw['roots'].append(dict(name='future', mask='0xff000000', value='0x02000000',
                                  encodings=['FUTURE_ENCODING']))
         outputs = render(validate_database(raw))
         grown = outputs[name]

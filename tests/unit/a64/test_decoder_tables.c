@@ -26,7 +26,7 @@
  * tuple against objdump, providing an independent control for these expectations.
  */
 static void test_examples(void) {
-    assert(a64_generated_vector_count == 2042);
+    assert(a64_generated_vector_count == 2131);
     for (size_t i = 0; i < a64_generated_vector_count; i++) {
         const a64_generated_vector_t *vector = &a64_generated_vectors[i];
         a64_insn_t insn;
@@ -470,7 +470,7 @@ int main(void) {
     err_clear(&err);
     assert(a64_validate_decode_tables(&err) == SUCCESS);
     assert(err.code == ERR_SUCCESS);
-    assert(a64_decode_root_node_count == 5);
+    assert(a64_decode_root_node_count == 6);
     test_immediate_arithmetic();
     test_direct_branch_boundaries();
     test_conditional_branches();
@@ -478,6 +478,7 @@ int main(void) {
     test_indexed_ldr_boundaries();
     test_register_offset_values();
     test_examples();
-    puts("A64 production tables: PASSED (2042 examples and independent boundary checks)");
+    printf("A64 production tables: PASSED (%zu examples and independent boundary checks)\n",
+           a64_generated_vector_count);
     return 0;
 }

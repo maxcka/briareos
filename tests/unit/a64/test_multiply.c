@@ -95,7 +95,7 @@ static void test_format_and_neighbors(void) {
     assert(fgets(text, sizeof(text), out) != NULL);
     assert(strcmp(text, "msub x0, x1, x2, xzr\n") == 0);
     assert(fclose(out) == 0);
-    const uint32_t words[] = {0x9b200000, 0x9b400000, 0x3b000000};
+    const uint32_t words[] = {0x9b208000, 0x9b400000, 0x3b000000};
     a64_insn_t snapshot;
     memset(&instruction, 0xa5, sizeof(instruction));
     memcpy(&snapshot, &instruction, sizeof(snapshot));

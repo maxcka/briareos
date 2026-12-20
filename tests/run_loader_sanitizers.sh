@@ -15,8 +15,9 @@ esac
 flags=(-Wall -Wextra -g3 -O1 -fsanitize=address,undefined -fno-omit-frame-pointer
        -fno-pie -no-pie -D_FILE_OFFSET_BITS=64 "-I$repo_dir/include")
 sources=("$repo_dir/src/loader/loader.c" "$repo_dir/src/loader/symbols.c"
+         "$repo_dir/src/loader/dynamic.c"
          "$repo_dir/src/loader/inspect.c" "$repo_dir/src/base/error.c"
-         "$repo_dir/src/base/log.c")
+         "$repo_dir/src/base/log.c" "$repo_dir/src/base/text.c")
 for source in "$repo_dir"/tests/unit/loader/test_*.c; do
     name=$(basename -- "${source%.c}")
     wraps=()

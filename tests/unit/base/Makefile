@@ -1,9 +1,9 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -g3 -I../../../include
 LDFLAGS = -L../../../lib -lbase
-PROGS = test_log
+PROGS = test_log test_text
 LIBS = ../../../lib/libbase.a
-HEADERS = ../../../include/base/log.h ../../../include/base/error.h
+HEADERS = $(wildcard ../../../include/base/*.h ../../../include/base/internal/*.h)
 
 .PHONY: all clean
 

@@ -12,6 +12,8 @@
 
 #include "a64/a64.h"
 
+#define A64_SYSTEM_REGISTER_FIELD_WIDTH 15
+
 typedef enum {
     /* The operand has no instruction-selected register-width rule. */
     A64_WIDTH_NONE,
@@ -38,6 +40,24 @@ typedef struct {
     a64_width_rule_t width_rule;
     a64_reg31_rule_t reg31_rule;
 } a64_register_desc_t;
+
+/**
+ * Print the canonical assembly spelling of a system-register identity.
+ *
+ * @param out Caller-owned destination stream.
+ * @param reg Borrowed selector from MRS or register MSR.
+ * @param err Optional diagnostic for invalid fields or stream failure.
+ * @return SUCCESS or FAILURE. Stream failure can leave partial output.
+ */
+int a64_fprint_system_register_name(FILE *out, const a64_system_register_t *reg, err_t *err);
+
+/**
+ * Describe the access recorded on an immediate MSR destination operand.
+ *
+ * @param field Operation encoded by MSR's fixed selector bits.
+ * @return Write for SPSel, read/write for DAIFClr, or none for an unknown field.
+ */
+a64_access_t a64_pstate_field_access(a64_pstate_field_t field);
 
 /* A fixed FP/SIMD view; the instruction supplies only its register number. */
 typedef struct {
@@ -199,7 +219,8 @@ typedef struct {
 
 typedef enum {
     A64_MEMORY_OFFSET_DESC_IMMEDIATE,
-    A64_MEMORY_OFFSET_DESC_REGISTER
+    A64_MEMORY_OFFSET_DESC_REGISTER,
+    A64_MEMORY_OFFSET_DESC_NONE
 } a64_memory_offset_desc_kind_t;
 
 /*
@@ -231,6 +252,8 @@ typedef struct {
 typedef struct {
     a64_operand_kind_t kind;
     a64_access_t access;
+    /* Standalone immediate supplied by fixed descriptor bits. */
+    bool uses_immediate_literal;
 
     /* Each operand kind carries only the fields needed to construct it. */
     union {
@@ -239,6 +262,7 @@ typedef struct {
         a64_shifted_register_desc_t shifted_reg;
         a64_extended_register_desc_t extended_reg;
         a64_immediate_desc_t immediate;
+        uint32_t immediate_literal;
         a64_shifted_immediate_desc_t shifted_imm;
         a64_bitmask_immediate_desc_t bitmask;
         a64_simd_modified_immediate_desc_t simd_modified_imm;
@@ -248,6 +272,15 @@ typedef struct {
             uint8_t lsb;
             uint8_t width;
         } condition;
+        struct {
+            uint8_t lsb;
+            uint8_t width;
+        } system_reg;
+        struct {
+            uint8_t lsb;
+            uint8_t width;
+        } control_reg;
+        a64_pstate_field_t pstate_field;
         struct {
             a64_register_desc_t base;
             a64_access_t base_access;
@@ -410,6 +443,26 @@ int a64_validate_ldp(uint32_t word, a64_insn_t *insn, err_t *err);
  *         base/source overlap with writeback. Equal source registers are allowed.
  */
 int a64_validate_stp(uint32_t word, a64_insn_t *insn, err_t *err);
+
+/**
+ * Finalize LDAXR ordering after decoding its destination register.
+ *
+ * @param word Raw instruction word, unused.
+ * @param insn Decoded LDAXR, updated to drop acquire ordering for WZR.
+ * @param err Optional error output, unused.
+ * @return SUCCESS with the final attributes.
+ */
+int a64_complete_ldaxr(uint32_t word, a64_insn_t *insn, err_t *err);
+
+/**
+ * Reject constrained-unpredictable STXR status register overlap.
+ *
+ * @param word Raw instruction word, unused.
+ * @param insn Decoded STXR containing status, store source, and memory operands.
+ * @param err Optional error output for an overlap.
+ * @return SUCCESS or FAILURE with ERR_A64_UNPREDICTABLE.
+ */
+int a64_validate_stxr(uint32_t word, a64_insn_t *insn, err_t *err);
 
 /* Validate arbitrary tables in tests or the complete production table. */
 int a64_validate_decode_nodes(const a64_decode_node_t *nodes,

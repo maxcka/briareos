@@ -21,6 +21,11 @@ static void test_fetch_contract(void) {
     assert(loader_fetch_instruction(&ldr, 0x1004, &word, NULL) == SUCCESS);
     assert(word == UINT32_C(0xd65f03c0));
 
+    /* The shared fetch contract works without any ELF header or permissions. */
+    ldr.format = LOADER_IMAGE_RAW;
+    assert(loader_fetch_instruction(&ldr, 0x1000, &word, NULL) == SUCCESS);
+    assert(word == UINT32_C(0x9100a820));
+
     const uint64_t bad_addresses[] = {0x1001, 0x1002, 0x1003, 0xffc, 0x1008};
     for (size_t i = 0; i < sizeof(bad_addresses) / sizeof(bad_addresses[0]); i++) {
         word = 0xdeadbeef;

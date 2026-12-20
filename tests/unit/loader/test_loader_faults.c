@@ -200,11 +200,12 @@ ssize_t __wrap_pread64(int fd, void *buffer, size_t size, off_t offset) {
  * Inject a load failure with both empty and existing images, checking resources.
  * @param selected Fault type.
  * @param index One-based failure position for indexed faults.
- * @param path Generated ELF to attempt loading.
+ * @param path Generated file to attempt loading.
  * @param expected Required project error code.
+ * @param raw Load the bytes as a flat mapping if true.
  */
 static void check_failure(fault_mode_t selected, size_t index,
-                           const char *path, err_code_t expected) {
+                           const char *path, err_code_t expected, bool raw) {
     for (int existing = 0; existing <= 1; existing++) {
         loader_t ldr = {0};
         reset_fault(FAULT_NONE, 0);
@@ -216,7 +217,9 @@ static void check_failure(fault_mode_t selected, size_t index,
         size_t baseline = live_count;
         reset_fault(selected, index);
         err_t err = {0};
-        assert(loader_load_elf(&ldr, path, &err) == FAILURE);
+        int result = raw ? loader_load_raw(&ldr, path, 0x20000, &err)
+                         : loader_load_elf(&ldr, path, &err);
+        assert(result == FAILURE);
         assert(injected && err.code == expected);
         if (selected == FAULT_ALLOC)
             assert(err.sys_errno == ENOMEM);
@@ -238,6 +241,41 @@ static void check_failure(fault_mode_t selected, size_t index,
     }
 }
 
+/**
+ * Exercise raw load faults and confirm candidate allocations are released.
+ *
+ * @param path Existing fixture whose bytes are used as opaque input.
+ */
+static void test_raw_faults(const char *path) {
+    loader_t ldr = {0};
+    reset_fault(FAULT_NONE, 0);
+    assert(loader_load_raw(&ldr, path, 0x20000, NULL) == SUCCESS);
+    size_t allocations = allocation_calls;
+    loader_unload(&ldr);
+    assert(allocations >= 3 && live_count == 0);
+    for (size_t index = 1; index <= allocations; index++)
+        check_failure(FAULT_ALLOC, index, path, ERR_HEAP, true);
+    check_failure(FAULT_OPEN, 1, path, ERR_IO, true);
+    check_failure(FAULT_STAT, 1, path, ERR_IO, true);
+    check_failure(FAULT_READ, 1, path, ERR_IO, true);
+    check_failure(FAULT_EOF, 1, path, ERR_IO, true);
+    check_failure(FAULT_CLOSE, 1, path, ERR_IO, true);
+}
+
+/** Check candidate cleanup at every allocation in dynamic metadata recovery. */
+static void test_dynamic_faults(void) {
+    const char *path = "../../data/valid/dynamic_pie_sectionless.elf";
+    loader_t ldr = {0};
+    reset_fault(FAULT_NONE, 0);
+    assert(loader_load_elf(&ldr, path, NULL) == SUCCESS);
+    size_t allocations = allocation_calls;
+    assert(ldr.relocation_count == 2);
+    loader_unload(&ldr);
+    assert(live_count == 0 && source_fd == -1);
+    for (size_t index = 1; index <= allocations; index++)
+        check_failure(FAULT_ALLOC, index, path, ERR_HEAP, false);
+}
+
 /** @return Zero after allocation, descriptor, retry, and late-stage rollback checks. */
 int main(void) {
     const char *path = "../../data/valid/symbols_named_sections.elf";
@@ -250,15 +288,15 @@ int main(void) {
     loader_unload_elf(&ldr);
     assert(live_count == 0);
     for (size_t index = 1; index <= allocations; index++)
-        check_failure(FAULT_ALLOC, index, path, ERR_HEAP);
+        check_failure(FAULT_ALLOC, index, path, ERR_HEAP, false);
     for (size_t index = 1; index <= reads; index++) {
-        check_failure(FAULT_READ, index, path, ERR_IO);
-        check_failure(FAULT_EOF, index, path, ERR_IO);
+        check_failure(FAULT_READ, index, path, ERR_IO, false);
+        check_failure(FAULT_EOF, index, path, ERR_IO, false);
     }
-    check_failure(FAULT_OPEN, 1, path, ERR_IO);
-    check_failure(FAULT_STAT, 1, path, ERR_IO);
-    check_failure(FAULT_CLOSE, 1, path, ERR_IO);
-    check_failure(FAULT_ALLOC, 3, "../../data/valid/loader_limit_exact.elf", ERR_HEAP);
+    check_failure(FAULT_OPEN, 1, path, ERR_IO, false);
+    check_failure(FAULT_STAT, 1, path, ERR_IO, false);
+    check_failure(FAULT_CLOSE, 1, path, ERR_IO, false);
+    check_failure(FAULT_ALLOC, 3, "../../data/valid/loader_limit_exact.elf", ERR_HEAP, false);
     for (fault_mode_t selected = FAULT_EINTR; selected <= FAULT_SHORT; selected++) {
         reset_fault(selected, 0);
         assert(loader_load_elf(&ldr, path, NULL) == SUCCESS);
@@ -267,7 +305,9 @@ int main(void) {
         loader_unload_elf(&ldr);
         assert(live_count == 0);
     }
-    printf("Loader fault injection: PASSED (%zu allocation and %zu read positions)\n",
+    test_raw_faults(path);
+    test_dynamic_faults();
+    printf("Loader fault injection: PASSED (%zu ELF allocations and %zu reads, plus raw faults)\n",
            allocations, reads);
     return 0;
 }

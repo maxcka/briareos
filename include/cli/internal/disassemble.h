@@ -11,19 +11,17 @@
 
 #include "loader/loader.h"
 
-#define CLI_DISASSEMBLE_DEFAULT_COUNT 16
 #define CLI_DISASSEMBLE_MAX_COUNT 256
 
 /**
  * Print consecutive AArch64 instructions from a mapped ELF virtual address.
  *
- * Rows contain address, optional function/object name and offset, raw word,
- * and assembly. Symbol labels are padded to the widest readable row in this
- * request so raw words and assembly start in shared columns. Names are retained
- * in full; padding measures label bytes. Unsupported, unallocated, and
- * unpredictable words produce annotated .inst rows and do not stop the scan. Each word must fit one mapped
- * segment; consecutive words may occupy adjacent segments. Symbols do not
- * bound the scan, and branch/return instructions do not change its direction.
+ * Rows contain a compact hexadecimal address, optional function/object name
+ * and offset, eight-digit raw word, and assembly. Space after the address and
+ * full label aligns the raw-word and assembly columns. Unsupported,
+ * unallocated, and unpredictable words produce annotated .inst rows.
+ * Each word must fit within one mapped segment. The scan can continue across
+ * adjacent segments and symbol boundaries, advancing through branches and returns.
  *
  * @param out Caller-owned stream; not flushed or closed here.
  * @param ldr Loader supplying mapped bytes and optional symbol metadata.
@@ -42,7 +40,7 @@ int cli_fprint_disassembly(FILE *out, loader_t *ldr, Elf64_Addr address,
 /**
  * Print an exact function's recorded extent in bounded instruction chunks.
  *
- * One measured label width applies across every chunk in the function.
+ * One measured address-column width applies across every chunk in the function.
  *
  * @param out Caller-owned stream, neither flushed nor closed.
  * @param ldr Borrowed image with optional symbol metadata.
@@ -53,5 +51,39 @@ int cli_fprint_disassembly(FILE *out, loader_t *ldr, Elf64_Addr address,
  *         overflowing, unaligned, or partial-word extents.
  */
 int cli_disassemble_function(FILE *out, loader_t *ldr, const char *name, err_t *err);
+
+/**
+ * Stream disassembly beginning at a specified mapped address.
+ *
+ * An executable ELF address selects complete file-backed instruction words
+ * at or above that address, using the same ranges and order as --all. Raw
+ * images and other mapped addresses use the remainder of the containing
+ * segment, including mapped zero-fill bytes. Trailing partial words are skipped.
+ *
+ * @param out Caller-owned stream, never flushed or closed here.
+ * @param ldr Borrowed loaded image and its metadata.
+ * @param address Four-byte-aligned starting virtual address in bytes.
+ * @param err Optional diagnostic populated on failure.
+ * @return SUCCESS or FAILURE for an invalid starting word or range,
+ *         cancellation, internal decode error, or output error. Earlier
+ *         rows remain visible on failure.
+ */
+int cli_disassemble_from_address(FILE *out, loader_t *ldr, Elf64_Addr address, err_t *err);
+
+/**
+ * Stream aligned words from ELF executable sections in section-header order.
+ *
+ * A sectionless image uses the file-backed ranges of executable load segments
+ * in program-header order. Each range contributes only its complete aligned
+ * words. Streaming rows use a single space after the address and label.
+ *
+ * @param out Caller-owned stream, never flushed or closed here.
+ * @param ldr Borrowed loaded ELF image and its metadata.
+ * @param err Optional diagnostic populated on failure.
+ * @return SUCCESS after all eligible words, or FAILURE for an invalid range,
+ *         cancellation, internal decode error, or output error. Earlier rows
+ *         remain visible on failure.
+ */
+int cli_disassemble_elf(FILE *out, loader_t *ldr, err_t *err);
 
 #endif

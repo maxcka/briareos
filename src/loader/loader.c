@@ -16,6 +16,7 @@
 #include "loader/loader.h"
 #include "loader/internal/loader_internal.h"
 #include "base/error.h"
+#include "base/internal/bytes.h"
 #include "base/log.h"
 
 static const uint8_t elf_magic[SELFMAG] = { 0x7f, 'E', 'L', 'F' };
@@ -25,6 +26,79 @@ static int read_ehdr(int fd, Elf64_Ehdr *ehdr, err_t *err);
 static int read_phdrs(int fd, Elf64_Ehdr *ehdr, Elf64_Phdr **phdrs,
                       uint64_t file_size, err_t *err);
 static int map_segments(int fd, loader_t *ldr, uint64_t file_size, err_t *err);
+
+/**
+ * Open a regular source file and obtain its size before mapping.
+ *
+ * @param filename Borrowed source path.
+ * @param label Source format name for diagnostics.
+ * @param fd Caller-owned descriptor output. May own an open descriptor on
+ *           failure and must be passed to finish_image_load().
+ * @param size Caller-owned file size in bytes, set on success.
+ * @param err Optional diagnostic for open, stat, or file type failure.
+ * @return SUCCESS or FAILURE.
+ */
+static int open_image_source(const char *filename, const char *label, int *fd,
+                             uint64_t *size, err_t *err) {
+    // Nonblocking open lets us reject a FIFO without waiting for a writer.
+    *fd = open(filename, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (*fd < 0) {
+        errno_set(err, ERR_IO, "failed to open %s", filename);
+        return FAILURE;
+    }
+    struct stat st;
+    if (fstat(*fd, &st) == -1) {
+        errno_set(err, ERR_IO, "getting %s file size", label);
+        err_ctx(err, "%s", filename);
+        return FAILURE;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_size < 0) {
+        err_set(err, ERR_UNSUPP, "%s input must be a regular file with a nonnegative size", label);
+        err_ctx(err, "%s", filename);
+        return FAILURE;
+    }
+    *size = (uint64_t)st.st_size;
+    return SUCCESS;
+}
+
+/**
+ * Finish loading a candidate image and transfer it to the caller on success.
+ *
+ * @param ldr Caller-owned loader. Preserved on failure.
+ * @param candidate Owned temporary image, including any partially loaded data.
+ * @param filename Borrowed source spelling, copied on success.
+ * @param fd Owned source descriptor, or -1 if opening failed.
+ * @param status Outcome of opening, validating, and reading the image.
+ * @param err Optional diagnostic. The first load error is preserved.
+ * @return SUCCESS after replacement, or FAILURE after discarding the candidate.
+ */
+static int finish_image_load(loader_t *ldr, loader_t *candidate, const char *filename,
+                             int fd, int status, err_t *err) {
+    if (status == SUCCESS) {
+        candidate->filename = strdup(filename);
+        if (candidate->filename == NULL) {
+            errno_set(err, ERR_HEAP, "retaining source filename");
+            status = FAILURE;
+        }
+    }
+
+    // Linux releases the descriptor even when close reports EINTR. Do not
+    // retry and risk closing a reused descriptor.
+    const char *label = candidate->format == LOADER_IMAGE_ELF ? "ELF" : "raw";
+    if (fd >= 0 && close(fd) == -1 && status == SUCCESS) {
+        errno_set(err, ERR_IO, "closing %s source", label);
+        err_ctx(err, "%s", filename);
+        status = FAILURE;
+    }
+    if (status != SUCCESS) {
+        loader_unload(candidate);
+        return FAILURE;
+    }
+
+    loader_unload(ldr);
+    *ldr = *candidate;
+    return SUCCESS;
+}
 
 // ==== PUBLIC APIs ====
 
@@ -37,8 +111,7 @@ static int map_segments(int fd, loader_t *ldr, uint64_t file_size, err_t *err);
  * @return SUCCESS after commit, or FAILURE after releasing partial resources.
  */
 int loader_load_elf(loader_t *ldr, const char *filename, err_t *err) {
-    loader_t new_ldr = {0};
-    int ret = SUCCESS;
+    loader_t new_ldr = {.format = LOADER_IMAGE_ELF};
     int fd = -1;
 
     if (!ldr || !filename) {
@@ -54,27 +127,10 @@ int loader_load_elf(loader_t *ldr, const char *filename, err_t *err) {
         return FAILURE;
     }
 
-    // 0. open file
-    // Nonblocking open lets us reject a FIFO without waiting for a writer.
-    fd = open(filename, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) {
-        errno_set(err, ERR_IO, "failed to open %s", filename);
-        return FAILURE;
-    }
-    struct stat st;
-    if (fstat(fd, &st) == -1) {
-        errno_set(err, ERR_IO, "getting ELF file size");
-        err_ctx(err, "%s", filename);
-        ret = FAILURE;
+    uint64_t file_size;
+    int ret = open_image_source(filename, "ELF", &fd, &file_size, err);
+    if (ret != SUCCESS)
         goto out;
-    }
-    if (!S_ISREG(st.st_mode) || st.st_size < 0) {
-        err_set(err, ERR_UNSUPP, "ELF input must be a regular file with a nonnegative size");
-        err_ctx(err, "%s", filename);
-        ret = FAILURE;
-        goto out;
-    }
-    uint64_t file_size = (uint64_t)st.st_size;
 
     // 1. read elf header
     ret = read_ehdr(fd, &new_ldr.ehdr, err);
@@ -105,33 +161,69 @@ int loader_load_elf(loader_t *ldr, const char *filename, err_t *err) {
     ret = loader_read_symbols(fd, &new_ldr, file_size, err);
     if (ret)
         err_ctx(err, "%s", filename);
-    if (ret == SUCCESS) {
-        new_ldr.filename = strdup(filename);
-        if (new_ldr.filename == NULL) {
-            errno_set(err, ERR_HEAP, "retaining source filename");
-            ret = FAILURE;
-        }
-    }
 
 out:
-    // Linux releases the descriptor even when close reports EINTR. Do not retry
-    // and risk closing a reused descriptor; preserve an earlier failure's error.
-    if (fd >= 0 && close(fd) == -1 && ret == SUCCESS) {
-        errno_set(err, ERR_IO, "closing ELF source");
+    return finish_image_load(ldr, &new_ldr, filename, fd, ret, err);
+}
+
+/**
+ * Map a flat file into one owned segment at a caller-supplied address.
+ *
+ * @param ldr Caller-owned zero-initialized or loaded object.
+ * @param filename Borrowed source path, copied on success.
+ * @param base Mapped virtual byte address of file offset zero.
+ * @param err Optional diagnostic. Failure preserves the current image.
+ * @return SUCCESS after replacement, or FAILURE after freeing the candidate.
+ */
+int loader_load_raw(loader_t *ldr, const char *filename, uint64_t base, err_t *err) {
+    if (ldr == NULL || filename == NULL) {
+        err_set(err, ERR_BAD_INPUT, "loader and filename are required");
+        return FAILURE;
+    }
+
+    loader_t candidate = {.format = LOADER_IMAGE_RAW};
+    int fd = -1;
+    uint64_t file_size;
+    int status = open_image_source(filename, "raw", &fd, &file_size, err);
+    if (status != SUCCESS)
+        return finish_image_load(ldr, &candidate, filename, fd, status, err);
+
+    status = FAILURE;
+    if (file_size == 0) {
+        err_set(err, ERR_BAD_INPUT, "raw image is empty");
+        goto out;
+    }
+    if (file_size > LOADER_MAX_IMAGE_BYTES || file_size > SIZE_MAX) {
+        err_set(err, ERR_UNSUPP, "raw image exceeds the mapped image size limit");
+        goto out;
+    }
+    // The exclusive end must fit in the address type used by mapping queries.
+    if (file_size > UINT64_MAX - base) {
+        err_set(err, ERR_BAD_INPUT, "raw image address range overflows");
+        goto out;
+    }
+
+    candidate.segments = calloc(1, sizeof(*candidate.segments));
+    if (candidate.segments == NULL) {
+        errno_set(err, ERR_HEAP, "allocating raw segment");
+        goto out;
+    }
+    candidate.segment_count = 1;
+    segment_t *segment = candidate.segments;
+    segment->vaddr = base;
+    segment->filesz = file_size;
+    segment->memsz = file_size;
+    segment->data = malloc((size_t)file_size);
+    if (segment->data == NULL) {
+        errno_set(err, ERR_HEAP, "allocating raw image bytes");
+        goto out;
+    }
+    status = loader_read_exact(fd, segment->data, (size_t)file_size, 0, err);
+
+out:
+    if (status != SUCCESS)
         err_ctx(err, "%s", filename);
-        ret = FAILURE;
-    }
-
-    // Roll back the partial load without changing the caller's current image.
-    if (ret != SUCCESS) {
-        loader_unload_elf(&new_ldr);
-        return ret;
-    }
-
-    // Commit the fully loaded image only after every loading step succeeds.
-    loader_unload_elf(ldr);
-    *ldr = new_ldr;
-    return ret;
+    return finish_image_load(ldr, &candidate, filename, fd, status, err);
 }
 
 /**
@@ -139,7 +231,7 @@ out:
  *
  * @param ldr Owned loader to clear; NULL and repeated unloads are safe.
  */
-void loader_unload_elf(loader_t *ldr) {
+void loader_unload(loader_t *ldr) {
     if (!ldr)
         return;
 
@@ -153,6 +245,7 @@ void loader_unload_elf(loader_t *ldr) {
 
     free(ldr->segments);
     free(ldr->shdrs);
+    free(ldr->relocations);
     // Records borrow names from the raw tables; they own no separate strings.
     free(ldr->symbols);
     // Each table owns both allocations, even when two tables link to the same
@@ -166,6 +259,13 @@ void loader_unload_elf(loader_t *ldr) {
     memset(ldr, 0, sizeof(*ldr));
 }
 
+/**
+ * Release an image through the original ELF API.
+ * @param ldr Owned loader to clear; NULL and repeated unloads are safe.
+ */
+void loader_unload_elf(loader_t *ldr) {
+    loader_unload(ldr);
+}
 
 int loader_fprint_ehdr(FILE *out, const Elf64_Ehdr *ehdr, err_t *err) {
     if (!out) {
@@ -373,7 +473,7 @@ static int map_segments(int fd, loader_t *ldr, uint64_t file_size, err_t *err) {
 
 // ==== STATIC HELPERS ====
 
-segment_t *find_segment(loader_t *ldr, Elf64_Addr vaddr) {
+segment_t *find_segment(loader_t *ldr, uint64_t vaddr) {
     if (!ldr)
         return NULL;
 
@@ -396,14 +496,14 @@ segment_t *find_segment(loader_t *ldr, Elf64_Addr vaddr) {
  * Copy a complete raw-byte range from one segment, without endian conversion.
  *
  * @param ldr Borrowed zero-initialized or loaded image.
- * @param vaddr Starting ELF virtual byte address; unaligned values are allowed.
+ * @param vaddr Starting Mapped virtual byte address; unaligned values are allowed.
  * @param buf Caller-owned, nonoverlapping output; NULL only when size is zero.
  * @param size Byte count; zero still requires a mapped start but touches no bytes.
  * @param err Optional error output.
  * @return SUCCESS or FAILURE/ERR_BAD_INPUT. All checks precede the copy so the
  *         destination is unchanged on failure. Adjacent segments are not joined.
  */
-int loader_read(loader_t *ldr, Elf64_Addr vaddr, void *buf, size_t size, err_t *err) {
+int loader_read(loader_t *ldr, uint64_t vaddr, void *buf, size_t size, err_t *err) {
     if (!ldr || (!buf && size != 0)) {
         err_set(err, ERR_BAD_INPUT, "loader and buffer are required");
         return FAILURE;
@@ -443,12 +543,12 @@ int loader_read(loader_t *ldr, Elf64_Addr vaddr, void *buf, size_t size, err_t *
  * Read one numeric byte using the raw mapped-read contract.
  *
  * @param ldr Borrowed mapped image.
- * @param vaddr ELF virtual byte address.
+ * @param vaddr Mapped virtual byte address.
  * @param out Caller-owned value output, unchanged on failure; NULL is invalid.
  * @param err Optional error output.
  * @return SUCCESS or FAILURE with the loader_read() error.
  */
-int loader_read_u8(loader_t *ldr, Elf64_Addr vaddr, uint8_t *out, err_t *err) {
+int loader_read_u8(loader_t *ldr, uint64_t vaddr, uint8_t *out, err_t *err) {
     return loader_read(ldr, vaddr, out, sizeof(*out), err);
 }
 
@@ -456,12 +556,12 @@ int loader_read_u8(loader_t *ldr, Elf64_Addr vaddr, uint8_t *out, err_t *err) {
  * Assemble a 16-bit little-endian value from a complete mapped-byte read.
  *
  * @param ldr Borrowed mapped image.
- * @param vaddr ELF virtual byte address, possibly unaligned.
+ * @param vaddr Mapped virtual byte address, possibly unaligned.
  * @param out Caller-owned numeric output, unchanged on failure; NULL is invalid.
  * @param err Optional error output.
  * @return SUCCESS or FAILURE/ERR_BAD_INPUT. No host integer loads read the image.
  */
-int loader_read_u16(loader_t *ldr, Elf64_Addr vaddr, uint16_t *out, err_t *err) {
+int loader_read_u16(loader_t *ldr, uint64_t vaddr, uint16_t *out, err_t *err) {
     uint8_t bytes[2];
     if (out == NULL) {
         err_set(err, ERR_BAD_INPUT, "numeric output is required");
@@ -477,12 +577,12 @@ int loader_read_u16(loader_t *ldr, Elf64_Addr vaddr, uint16_t *out, err_t *err) 
  * Assemble a 32-bit little-endian value from a complete mapped-byte read.
  *
  * @param ldr Borrowed mapped image.
- * @param vaddr ELF virtual byte address, possibly unaligned.
+ * @param vaddr Mapped virtual byte address, possibly unaligned.
  * @param out Caller-owned numeric output, unchanged on failure; NULL is invalid.
  * @param err Optional error output.
  * @return SUCCESS or FAILURE/ERR_BAD_INPUT. Cast before shifting to preserve bit 31.
  */
-int loader_read_u32(loader_t *ldr, Elf64_Addr vaddr, uint32_t *out, err_t *err) {
+int loader_read_u32(loader_t *ldr, uint64_t vaddr, uint32_t *out, err_t *err) {
     uint8_t bytes[4];
     if (out == NULL) {
         err_set(err, ERR_BAD_INPUT, "numeric output is required");
@@ -490,8 +590,7 @@ int loader_read_u32(loader_t *ldr, Elf64_Addr vaddr, uint32_t *out, err_t *err) 
     }
     if (loader_read(ldr, vaddr, bytes, sizeof(bytes), err) != SUCCESS)
         return FAILURE;
-    *out = (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
-           ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+    *out = read_le32(bytes);
     return SUCCESS;
 }
 
@@ -499,12 +598,12 @@ int loader_read_u32(loader_t *ldr, Elf64_Addr vaddr, uint32_t *out, err_t *err) 
  * Assemble a 64-bit little-endian value from a complete mapped-byte read.
  *
  * @param ldr Borrowed mapped image.
- * @param vaddr ELF virtual byte address, possibly unaligned.
+ * @param vaddr Mapped virtual byte address, possibly unaligned.
  * @param out Caller-owned numeric output, unchanged on failure; NULL is invalid.
  * @param err Optional error output.
  * @return SUCCESS or FAILURE/ERR_BAD_INPUT. Every shift uses an unsigned 64-bit value.
  */
-int loader_read_u64(loader_t *ldr, Elf64_Addr vaddr, uint64_t *out, err_t *err) {
+int loader_read_u64(loader_t *ldr, uint64_t vaddr, uint64_t *out, err_t *err) {
     uint8_t bytes[8];
     if (out == NULL) {
         err_set(err, ERR_BAD_INPUT, "numeric output is required");
@@ -512,11 +611,7 @@ int loader_read_u64(loader_t *ldr, Elf64_Addr vaddr, uint64_t *out, err_t *err) 
     }
     if (loader_read(ldr, vaddr, bytes, sizeof(bytes), err) != SUCCESS)
         return FAILURE;
-    uint64_t value = 0;
-    // Byte zero supplies bits 0..7; byte seven supplies bits 56..63.
-    for (size_t i = 0; i < sizeof(bytes); i++)
-        value |= (uint64_t)bytes[i] << (i * 8);
-    *out = value;
+    *out = read_le_unsigned(bytes, sizeof(bytes));
     return SUCCESS;
 }
 
@@ -534,7 +629,7 @@ int loader_read_u64(loader_t *ldr, Elf64_Addr vaddr, uint64_t *out, err_t *err) 
  * @return SUCCESS, or FAILURE with ERR_BAD_INPUT for invalid arguments,
  *         alignment, or a range unavailable within a single segment.
  */
-int loader_fetch_instruction(loader_t *ldr, Elf64_Addr vaddr, uint32_t *out,
+int loader_fetch_instruction(loader_t *ldr, uint64_t vaddr, uint32_t *out,
                               err_t *err) {
     if (ldr == NULL || out == NULL) {
         err_set(err, ERR_BAD_INPUT, "loader and instruction output are required");

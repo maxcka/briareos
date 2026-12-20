@@ -64,7 +64,7 @@ for filename, functions, expected in cases:
     result = subprocess.run([str(repo / 'briareos')], input='\n'.join(commands + ['exit', '']),
                             text=True, capture_output=True, check=True)
     assert '[ERROR]' not in result.stderr + result.stdout, result.stderr + result.stdout
-    actual = re.findall(r'^0x([0-9a-f]{16})(?: <[^>]*>)?: +([0-9a-f]{8})  (.*)$',
+    actual = re.findall(r'^0x(0|[1-9a-f][0-9a-f]{0,15})(?: <[^>]*>)?: +([0-9a-f]{8})  (.*)$',
                         result.stdout, re.MULTILINE)
     assert len(actual) == len(expected), f'CLI row count mismatch in {filename}: {result.stdout}'
     for (address, word, assembly), expected_address in zip(actual, addresses):

@@ -26,7 +26,7 @@ composition file connects the family arrays through an internal header.
 The emitter supports register, immediate, branch-target, condition, v2 shifted
 registers, and memory addresses with immediate or register offsets, including
 indexed immediate modes. Registered hooks map to shared internal C functions.
-The parser accepts v1 through v9, including split-field address construction,
+The parser accepts v1 through v12, including split-field address construction,
 unsigned literals with separately encoded LSL amounts, logical bitmasks, and
 arithmetic source extensions, and zero-scaled byte memory indexes.
 """
@@ -196,6 +196,8 @@ def memory_offset_members(recipe, prefix, macros):
     scale selector. The selected amount is a shift count, not a computed address;
     runtime extraction selects zero or that amount from the instruction word.
     """
+    if recipe['kind'] == 'none':
+        return {'kind': 'A64_MEMORY_OFFSET_DESC_NONE'}
     if recipe['kind'] == 'immediate':
         return {'kind': 'A64_MEMORY_OFFSET_DESC_IMMEDIATE',
                 'data.immediate': integer_members(recipe, prefix, macros)}
@@ -236,7 +238,29 @@ def operand_array(entry):
     macros, operands = [], []
     for index, recipe in enumerate(entry['operands']):
         field_prefix = f'{prefix}_OP{index}'
-        if recipe['kind'] == 'simd_modified_immediate':
+        kind = recipe['kind']
+        if kind == 'fixed_immediate':
+            operands.append(([f'Operand {index}: read the immediate fixed by the encoding pattern.'], {
+                'kind': 'A64_OPERAND_IMMEDIATE',
+                'access': 'A64_ACCESS_READ',
+                'uses_immediate_literal': 'true',
+                'data.immediate_literal': f'UINT32_C(0x{recipe["literal"]:x})'
+            }))
+            continue
+        if kind == 'control_register':
+            data = field_members(recipe, field_prefix, macros)
+            member = 'data.control_reg'
+            notes = [f'Operand {index}: read a four-bit Cn/Cm selector.']
+        elif kind == 'pstate_field':
+            data = f'A64_PSTATE_{recipe["field"].upper()}'
+            member = 'data.pstate_field'
+            notes = [f'Operand {index}: fixed {recipe["field"]} PSTATE destination.']
+        elif recipe['kind'] == 'system_register':
+            data = field_members(recipe, field_prefix, macros)
+            member = 'data.system_reg'
+            notes = [f'Operand {index}: {recipe["access"]} system register, '
+                     'packed o0:op1:CRn:CRm:op2.']
+        elif recipe['kind'] == 'simd_modified_immediate':
             data = {}
             for field_name in ('low', 'high'):
                 macro = f'{field_prefix}_{field_name.upper()}_LSB'
@@ -261,14 +285,18 @@ def operand_array(entry):
             data = memory_members(recipe, field_prefix, macros)
             member = 'data.memory'
             offset = recipe['offset']
-            notes = [f'Operand {index}: {recipe["access"]} memory, base and {offset["kind"]} offset.']
+            address = ('base only' if offset['kind'] == 'none'
+                       else f'base and {offset["kind"]} offset')
+            notes = [f'Operand {index}: {recipe["access"]} memory, {address}.']
             interpretation = (f'Base access: {recipe["base_access"]}; '
-                              f'transfer width: {recipe["access_width"]} bits; ')
+                              f'transfer width: {recipe["access_width"]} bits')
             if offset['kind'] == 'immediate':
-                interpretation += f'offset left shift: {offset["left_shift"]}.'
-            else:
-                interpretation += (f'extension: {offset["extend"]}; '
+                interpretation += f'; offset left shift: {offset["left_shift"]}.'
+            elif offset['kind'] == 'register':
+                interpretation += (f'; extension: {offset["extend"]}; '
                                    f'selected shift: {offset["scaled_shift"]["amount"]}.')
+            else:
+                interpretation += '.'
             notes.append(interpretation)
             if recipe['mode'] != 'offset':
                 notes.append(f'Writeback mode: {recipe["mode"]}.')
@@ -368,6 +396,8 @@ def word_layout(entry):
     # or unknown bits, then label each operand field and its selector bits.
     labels = ['fixed' if entry['mask'] & (1 << bit) else 'x' for bit in range(32)]
     for index, recipe in enumerate(entry['operands']):
+        if recipe['kind'] in {'pstate_field', 'fixed_immediate'}:
+            continue  # The fixed pattern describes the selector.
         if recipe['kind'] == 'memory':
             offset = recipe['offset']
             components = [(f'op{index}_base', recipe['base'])]
@@ -375,7 +405,7 @@ def word_layout(entry):
                 components.append((f'op{index}_offset', offset['register']))
                 bit = offset['scaled_shift']['mask'].bit_length() - 1
                 labels[bit] = f'op{index}_offset_shift'
-            else:
+            elif offset['kind'] == 'immediate':
                 components.append((f'op{index}_offset', offset))
         elif recipe['kind'] == 'simd_modified_immediate':
             components = [(f'op{index}_{name}', recipe[name]) for name in ('low', 'high')]
@@ -596,11 +626,11 @@ def render(document):
                                                     'branch_target', 'condition',
                                                     'shifted_register', 'memory', 'address',
                                                     'shifted_immediate', 'bitmask_immediate',
-                                                    'extended_register', 'simd_register', 'simd_modified_immediate'}
+                                                    'extended_register', 'simd_register', 'simd_modified_immediate',
+                                                    'system_register', 'pstate_field', 'control_register',
+                                                    'fixed_immediate'}
                                   for op in entry['operands']):
-            raise ValidationError(f'{entry["id"]}: this emitter currently supports '
-                                  'register/immediate/branch-target/condition/shifted-register '
-                                  'and memory/address/unsigned-bitmask/extended-register operands')
+            raise ValidationError(f'{entry["id"]}: unsupported operand recipe for C emission')
     # Leaves store IDs rather than copies of descriptors. Build the lookup once
     # and share it with every family's recursive walk.
     encodings = {entry['id']: entry for entry in document['encodings']}

@@ -69,7 +69,7 @@ run_cli 'help symbols'
 assert_success
 grep -q '^symbols - ' "$test_dir/stdout"
 run_cli 'symbols'
-assert_error 'no ELF is loaded'
+assert_error 'no image is loaded'
 run_cli "load $fixture" 'symbols extra'
 assert_error 'usage: symbols'
 run_cli "load $fixture" 'symbols'
@@ -152,6 +152,10 @@ expected_bytes="${main_word:6:2} ${main_word:4:2} ${main_word:2:2} ${main_word:0
 run_cli "load $fixture" 'read main'
 assert_success
 test "$(read_bytes)" = "$expected_bytes"
+run_cli "load $fixture" 'read sample_data --u16' 'read main --u32' \
+    'read main --u64' 'read sample_bss --u64'
+assert_success
+test "$(cat "$test_dir/stdout")" = $'0x5678\n0x9100a820\n0x140000039100a820\n0x0000000000000000'
 run_cli "load $fixture" 'decode main'
 assert_success
 test "$(assembly)" = 'add x0, x1, #0x2a'
@@ -199,13 +203,13 @@ test "$(read_bytes | wc -w)" -eq 256
 test -z "$(read_bytes | tr -d '0[:space:]')"
 run_cli "load $fixture" 'read main 0'
 assert_success
-grep -qx 'Read 0 bytes at 0x0000000000010000:' "$test_dir/stdout"
+grep -qx 'Read 0 bytes at 0x10000:' "$test_dir/stdout"
 test -z "$(read_bytes)"
 
 # Command failures report diagnostics but keep the interactive session alive.
 for command in read decode; do
     run_cli "$command main"
-    assert_error 'no ELF is loaded'
+    assert_error 'no image is loaded'
     run_cli "load $fixture" "$command missing_symbol"
     assert_error "symbol 'missing_symbol' not found"
     run_cli "load $fixture" "$command Main"
@@ -233,6 +237,18 @@ for size in -1 257 18446744073709551616 0xnope; do
     run_cli "load $fixture" "read sample_bss $size"
     assert_error "invalid size '$size'"
 done
+run_cli "load $fixture" 'read main 8 --u64'
+assert_success
+test "$(wc -l < "$test_dir/stdout")" -eq 8
+for width in 2 4 8; do
+    count=$((256 / width))
+    run_cli "load $fixture" "read sample_bss $count --u$((width * 8))"
+    assert_success
+    test "$(wc -l < "$test_dir/stdout")" -eq "$count"
+    test "$(grep -Ec "^0x[0-9a-f]+: +0x0{$((width * 2))}$" "$test_dir/stdout")" -eq "$count"
+done
+run_cli "load $fixture" 'read main 2 extra'
+assert_error 'usage: read <vaddr|symbol> [num] [--u16|--u32|--u64]'
 
 # A failed replacement preserves symbols; a successful sectionless replacement
 # removes them but keeps numeric reads working. No CLI state may cache old names.

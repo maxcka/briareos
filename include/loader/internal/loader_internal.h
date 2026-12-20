@@ -19,6 +19,8 @@ _Static_assert(sizeof(off_t) == sizeof(int64_t) && (off_t)-1 < 0,
 _Static_assert(sizeof(Elf64_Ehdr) == 64 && sizeof(Elf64_Phdr) == 56 &&
                sizeof(Elf64_Shdr) == 64 && sizeof(Elf64_Sym) == 24,
                "loader requires standard ELF64 structure layouts");
+_Static_assert(sizeof(Elf64_Dyn) == 16 && sizeof(Elf64_Rel) == 16 &&
+               sizeof(Elf64_Rela) == 24, "loader requires standard dynamic ELF64 layouts");
 
 /**
  * Read exactly len bytes, retrying interrupted and partial reads.
@@ -56,12 +58,31 @@ int loader_reserve_metadata(size_t *used, uint64_t bytes, err_t *err);
 int loader_read_symbols(int fd, loader_t *ldr, uint64_t file_size, err_t *err);
 
 /**
+ * Recover sectionless symbols and validate dynamic relocation metadata.
+ * @param ldr Temporary image with mapped PT_LOAD bytes and program headers.
+ * @param used Running retained metadata reservation, in bytes.
+ * @param err Optional diagnostic; allocations belong to the temporary image.
+ * @return SUCCESS, including when PT_DYNAMIC is absent, or FAILURE.
+ */
+int loader_read_dynamic_metadata(loader_t *ldr, size_t *used, err_t *err);
+
+/**
+ * Validate names and section indices in an owned symbol table.
+ * @param ldr Temporary image providing its optional section headers.
+ * @param table Copied symbols and strings with nonzero sizes.
+ * @param err Optional metadata diagnostic.
+ * @return SUCCESS or FAILURE.
+ */
+int loader_validate_symbol_table(const loader_t *ldr, const loader_symbol_table_t *table,
+                                 err_t *err);
+
+/**
  * Find the mapped segment containing a virtual address.
  *
  * @param ldr Loader containing the mapped segments.
  * @param vaddr Virtual address to locate.
  * @return The containing segment, or NULL if the address is not mapped.
  */
-segment_t *find_segment(loader_t *ldr, Elf64_Addr vaddr);
+segment_t *find_segment(loader_t *ldr, uint64_t vaddr);
 
 #endif

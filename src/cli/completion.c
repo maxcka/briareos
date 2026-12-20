@@ -14,9 +14,14 @@
 #include <wchar.h>
 #include <editline/readline.h>
 
+#include "a64/a64.h"
+#include "base/internal/text.h"
 #include "cli/internal/address.h"
+#include "cli/internal/cfg.h"
 #include "cli/internal/commands.h"
 #include "cli/internal/completion.h"
+#include "cli/internal/help.h"
+#include "cli/internal/input.h"
 
 static loader_t *completion_loader;
 static const char *const *argument_choices;
@@ -78,6 +83,38 @@ static char *argument_match(const char *text, int state) {
     while (index < argument_choice_count) {
         const char *name = argument_choices[index++];
         if (strncmp(name, text, length) == 0)
+            return strdup(name);
+    }
+    return NULL;
+}
+
+/**
+ * Enumerate register name matches from the A64 catalog for libedit.
+ * @param text Case-insensitive register name prefix.
+ * @param state Zero starts a fresh enumeration.
+ * @return Allocated match transferred to the libedit match builder, or NULL.
+ */
+static char *system_register_match(const char *text, int state) {
+    static size_t cursor;
+    if (state == 0)
+        cursor = 0;
+    const char *name = a64_next_system_register_name(text, &cursor);
+    return name != NULL ? strdup(name) : NULL;
+}
+
+/**
+ * Complete register names that resolve to a dedicated help page.
+ * @param text Case-insensitive register name prefix after help sysreg.
+ * @param state Zero starts a fresh enumeration.
+ * @return Allocated match transferred to libedit, or NULL when exhausted.
+ */
+static char *system_register_help_match(const char *text, int state) {
+    static size_t cursor;
+    if (state == 0)
+        cursor = 0;
+    const char *name;
+    while ((name = a64_next_system_register_name(text, &cursor)) != NULL) {
+        if (cli_sysreg_help_page(name) != NULL)
             return strdup(name);
     }
     return NULL;
@@ -200,7 +237,60 @@ static const cli_command_t *completion_command(const char *line, size_t *argumen
 }
 
 /**
- * Complete a command or its first argument according to the exact command ID.
+ * Complete an argument after the command's first argument.
+ *
+ * Parse the preceding words with the CLI tokenizer so quoted or escaped
+ * tokens get the same interpretation here and during command execution.
+ *
+ * @param id Command whose arguments are being completed.
+ * @param line Borrowed input including the active word.
+ * @param text Decoded prefix of the active word.
+ * @param start Byte offset of the active word.
+ * @return Caller-owned matches as documented in completion.h, or NULL.
+ */
+static char **complete_later_argument(cli_command_id_t id, const char *line,
+                                      const char *text, size_t start) {
+    if (id != CLI_COMMAND_LOAD && id != CLI_COMMAND_CFG &&
+        id != CLI_COMMAND_HELP && id != CLI_COMMAND_READ)
+        return NULL;
+    char *prefix = strndup(line, start);
+    if (prefix == NULL)
+        return NULL;
+    char *argv[CLI_MAX_ARGS];
+    int argc;
+    char **matches = NULL;
+    if (cli_tokenize(prefix, argv, CLI_MAX_ARGS, &argc, NULL) == SUCCESS) {
+        if (id == CLI_COMMAND_LOAD) {
+            if (argc == 2 && strcmp(argv[1], "--raw") == 0)
+                matches = rl_completion_matches(text, rl_filename_completion_function);
+        } else if (id == CLI_COMMAND_HELP) {
+            if (argc == 2 && strcmp(argv[1], "sysreg") == 0)
+                matches = rl_completion_matches(text, system_register_help_match);
+        } else if (id == CLI_COMMAND_READ) {
+            uint64_t count;
+            if (argc == 2 || (argc == 3 &&
+                              cli_parse_unsigned(argv[2], &count) == SUCCESS && count != 0)) {
+                static const char *const read_choices[] = {"--u16", "--u32", "--u64"};
+                argument_choices = read_choices;
+                argument_choice_count = sizeof(read_choices) / sizeof(read_choices[0]);
+                matches = rl_completion_matches(text, argument_match);
+            }
+        } else {
+            cli_cfg_args_t args;
+            if (cli_cfg_parse_args(argc - 1, argv + 1, &args, NULL) == SUCCESS && !args.graph) {
+                static const char *const cfg_choices[] = {"--graph"};
+                argument_choices = cfg_choices;
+                argument_choice_count = sizeof(cfg_choices) / sizeof(cfg_choices[0]);
+                matches = rl_completion_matches(text, argument_match);
+            }
+        }
+    }
+    free(prefix);
+    return matches;
+}
+
+/**
+ * Complete commands and supported argument positions.
  *
  * @param ldr Borrowed current loader object.
  * @param line Borrowed complete input text.
@@ -223,11 +313,14 @@ static char **complete_line(loader_t *ldr, const char *line, const char *text, i
 
     size_t argument_start;
     const cli_command_t *command = completion_command(line, &argument_start);
-    if (command == NULL || (size_t)start != argument_start)
+    if (command == NULL)
         return NULL;
+    if ((size_t)start != argument_start)
+        return complete_later_argument(command->id, line, text, (size_t)start);
 
-    static const char *const print_choices[] = {"ehdr", "phdrs", "image", "maps", "sections"};
+    static const char *const print_choices[] = {"ehdr", "phdrs", "image", "maps", "sections", "relocs"};
     static const char *const log_choices[] = {"debug", "info", "error"};
+    static const char *const disassemble_choices[] = {"--all"};
     switch (command->id) {
         case CLI_COMMAND_HELP:
             return rl_completion_matches(text, help_match);
@@ -241,9 +334,18 @@ static char **complete_line(loader_t *ldr, const char *line, const char *text, i
             argument_choices = log_choices;
             argument_choice_count = sizeof(log_choices) / sizeof(log_choices[0]);
             return rl_completion_matches(text, argument_match);
+        case CLI_COMMAND_SYSREG:
+            return rl_completion_matches(text, system_register_match);
+        case CLI_COMMAND_DISASSEMBLE:
+            if (text[0] == '-' && text[1] == '-') {
+                argument_choices = disassemble_choices;
+                argument_choice_count = sizeof(disassemble_choices) / sizeof(disassemble_choices[0]);
+                return rl_completion_matches(text, argument_match);
+            }
+            return rl_completion_matches(text, symbol_match);
         case CLI_COMMAND_READ:
         case CLI_COMMAND_DECODE:
-        case CLI_COMMAND_DISASSEMBLE:
+        case CLI_COMMAND_CFG:
             return rl_completion_matches(text, symbol_match);
         default:
             return NULL;
@@ -397,15 +499,20 @@ unsigned char cli_completion_edit(EditLine *editor, cli_completion_t *state) {
         if (!isspace((unsigned char)line[i]))
             first_word = false;
     }
-    const cli_command_t *command = first_word ? NULL : completion_command(line, NULL);
+    size_t argument_start = 0;
+    const cli_command_t *command = first_word ? NULL : completion_command(line, &argument_start);
     bool filename = command != NULL && command->id == CLI_COMMAND_LOAD;
+    /* The only completion after help's first argument is a sysreg help page. */
+    bool system_register = command != NULL && (command->id == CLI_COMMAND_SYSREG ||
+        (command->id == CLI_COMMAND_HELP && start != argument_start));
     bool directory = false;
     if (filename && unique) {
         struct stat attributes;
         directory = stat(matches[0], &attributes) == 0 && S_ISDIR(attributes.st_mode);
     }
     size_t end = cursor;
-    if (first_word && unique) {
+    /* A unique command or register name replaces the rest of that token. */
+    if (unique && (first_word || system_register)) {
         while (line[end] && !isspace((unsigned char)line[end]))
             end++;
     }
@@ -426,10 +533,16 @@ unsigned char cli_completion_edit(EditLine *editor, cli_completion_t *state) {
             FILE *output = NULL;
             el_get(editor, EL_GETFP, 1, &output);
             fputc('\n', output);
-            for (size_t i = 1; matches[i] != NULL; i++)
-                fprintf(output, "%s%s", i == 1 ? "" : "  ", matches[i]);
+            for (size_t i = 1; matches[i] != NULL; i++) {
+                if ((i != 1 && fputs("  ", output) == EOF) ||
+                    text_fprint_escaped(output, matches[i], NULL) != SUCCESS) {
+                    result = CC_ERROR;
+                    break;
+                }
+            }
             fputc('\n', output);
-            result = CC_REDISPLAY;
+            if (result != CC_ERROR)
+                result = CC_REDISPLAY;
         }
         info = el_line(editor);
         state->previous_line = strndup(info->buffer, (size_t)(info->lastchar - info->buffer));

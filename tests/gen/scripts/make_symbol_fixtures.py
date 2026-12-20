@@ -17,8 +17,12 @@ SHDR = struct.Struct("<IIQQQQIIQQ")
 SYM = struct.Struct("<IBBHQQ")
 
 
-def fixture():
-    """Return an independent image with ordinary and dynamic symbol tables."""
+def fixture(main_name=b"main", import_name=b"puts"):
+    """Return an independent image with ordinary and dynamic symbol tables.
+
+    The names are raw, non-NUL bytes. Both string tables must fit the fixed
+    32-byte slots in the generated image.
+    """
     # File layout (all offsets are bytes, not virtual addresses):
     #   0x000: ELF header; 0x040: one program header; 0x100: mapped RET
     #   0x200: ordinary symbols; 0x260: dynamic symbols (three entries each)
@@ -40,11 +44,18 @@ def fixture():
     # combines STB_GLOBAL (high nibble) with STT_FUNC (low nibble). main belongs
     # to section 1; puts uses SHN_UNDEF=0 and has no definition in this image.
     # Reversed string ordering ensures each table's sh_link is actually used.
-    for offset, main_name, puts_name in ((0x200, 1, 6), (0x260, 6, 1)):
-        SYM.pack_into(image, offset + 24, main_name, 0x12, 0, 1, 0x10000, 4)
-        SYM.pack_into(image, offset + 48, puts_name, 0x12, 0, 0, 0, 0)
-    image[0x300:0x30B] = b"\0main\0puts\0"
-    image[0x320:0x32B] = b"\0puts\0main\0"
+    ordinary_strings = b"\0" + main_name + b"\0" + import_name + b"\0"
+    dynamic_strings = b"\0" + import_name + b"\0" + main_name + b"\0"
+    assert b"\0" not in main_name and b"\0" not in import_name
+    assert len(ordinary_strings) <= 32
+    for offset, main_index, import_index in (
+        (0x200, 1, len(main_name) + 2),
+        (0x260, len(import_name) + 2, 1),
+    ):
+        SYM.pack_into(image, offset + 24, main_index, 0x12, 0, 1, 0x10000, 4)
+        SYM.pack_into(image, offset + 48, import_index, 0x12, 0, 0, 0, 0)
+    image[0x300:0x300 + len(ordinary_strings)] = ordinary_strings
+    image[0x320:0x320 + len(dynamic_strings)] = dynamic_strings
     # Fields: name, type, flags, addr, offset, size, link, info, align, entsize.
     # Both symbol tables have 3 * 24 bytes and sh_info=1 (first non-local entry).
     # Every sh_name is zero: discovery must use sh_type, not conventional names.
@@ -52,9 +63,9 @@ def fixture():
         (0, 0, 0, 0, 0, 0, 0, 0, 0, 0),                # 0: SHT_NULL
         (0, 1, 6, 0x10000, 0x100, 4, 0, 0, 4, 0),    # 1: executable PROGBITS
         (0, 2, 0, 0, 0x200, 72, 3, 1, 8, 24),        # 2: SYMTAB -> section 3
-        (0, 3, 0, 0, 0x300, 11, 0, 0, 1, 0),         # 3: ordinary STRTAB
+        (0, 3, 0, 0, 0x300, len(ordinary_strings), 0, 0, 1, 0),  # 3: ordinary STRTAB
         (0, 11, 0, 0, 0x260, 72, 5, 1, 8, 24),       # 4: DYNSYM -> section 5
-        (0, 3, 0, 0, 0x320, 11, 0, 0, 1, 0),         # 5: dynamic STRTAB
+        (0, 3, 0, 0, 0x320, len(dynamic_strings), 0, 0, 1, 0),   # 5: dynamic STRTAB
     ]
     for index, fields in enumerate(sections):
         SHDR.pack_into(image, 0x400 + index * SHDR.size, *fields)
@@ -75,20 +86,30 @@ def write(name, valid=True, patches=(), truncate=None):
     (destination / f"symbols_{name}.elf").write_bytes(image[:truncate])
 
 
-def write_section_names():
-    """Append a genuine section-name table and generate isolated validation faults."""
-    (DATA / "invalid").mkdir(parents=True, exist_ok=True)
-    image = fixture()
-    names = b"\0.text\0.symtab\0.strtab\0.dynsym\0.dynstr\0.shstrtab\0"
+def add_section_names(image, text_name=b".text"):
+    """Append a section-name table with the supplied name for code section 1."""
+    section_names = [b"", text_name, b".symtab", b".strtab",
+                     b".dynsym", b".dynstr", b".shstrtab"]
+    names = b"\0".join(section_names) + b"\0"
     image.extend(bytes(0x600 + len(names) - len(image)))
     struct.pack_into("<HH", image, 60, 7, 6)
-    for index, name in enumerate([b"", b".text", b".symtab", b".strtab", b".dynsym", b".dynstr"]):
-        struct.pack_into("<I", image, 0x400 + index * SHDR.size, names.index(name))
-    SHDR.pack_into(image, 0x580, names.index(b".shstrtab"), 3, 0, 0, 0x600,
+    offset = 0
+    for index, name in enumerate(section_names[:-1]):
+        struct.pack_into("<I", image, 0x400 + index * SHDR.size, offset)
+        offset += len(name) + 1
+    SHDR.pack_into(image, 0x580, offset, 3, 0, 0, 0x600,
                    len(names), 0, 0, 1, 0)
     image[0x600:] = names
+
+
+def write_section_names():
+    """Generate a named image and isolated section-name validation faults."""
+    (DATA / "invalid").mkdir(parents=True, exist_ok=True)
+    image = fixture()
+    add_section_names(image)
+    names_size = len(image) - 0x600
     (DATA / "valid/symbols_named_sections.elf").write_bytes(image)
-    faults = {"name_offset": (0x440, "I", len(names)),
+    faults = {"name_offset": (0x440, "I", names_size),
               "names_start": (0x600, "B", 65),
               "names_end": (len(image) - 1, "B", 65),
               "names_range": (0x580 + 24, "Q", len(image)),
@@ -100,10 +121,21 @@ def write_section_names():
         (DATA / f"invalid/symbols_{name}.elf").write_bytes(bad)
 
 
+def write_terminal_names():
+    """Generate ELF names with control bytes or valid UTF-8 for display tests."""
+    cases = [("escape", b"m\x1b[0"), ("c1", b"m\x9b[0"),
+             ("utf8_c1", b"m\xc2\x9b0"), ("utf8", "mé0".encode("utf-8"))]
+    for label, name in cases:
+        image = fixture(name, b"bad\x1b")
+        add_section_names(image, b"\x1b[31m")
+        (DATA / f"valid/symbols_terminal_{label}.elf").write_bytes(image)
+
+
 def main():
     """Generate supported layouts and one failure per relevant metadata field."""
     write("both")
     write_section_names()
+    write_terminal_names()
     # Changing a symbol section to SHT_PROGBITS hides it from symbol discovery
     # without changing the number of sections or any other section indices.
     write("none", patches=((0x480 + 4, "I", 1), (0x500 + 4, "I", 1)))

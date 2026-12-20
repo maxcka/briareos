@@ -82,6 +82,26 @@ int main(void) {
     }
     assert(lines == sizeof(messages) / sizeof(messages[0]));
     assert(fclose(capture) == 0);
+
+    capture = tmpfile();
+    assert(capture != NULL);
+    saved_stderr = dup(STDERR_FILENO);
+    assert(saved_stderr >= 0);
+    assert(dup2(fileno(capture), STDERR_FILENO) == STDERR_FILENO);
+    // Hostile arguments must not inject a second line or terminal controls.
+    log_write(LOG_ERROR, "CLI\033[2J", "path\nfile", 7, "%s", "bad\007\033]0;title\007");
+    err_set(&error, ERR_BAD_INPUT, "symbol '%s' not found", "bad\033[31m");
+    log_err(LOG_CLI, &error);
+    assert(fflush(stderr) == 0);
+    assert(dup2(saved_stderr, STDERR_FILENO) == STDERR_FILENO);
+    assert(close(saved_stderr) == 0);
+    rewind(capture);
+    size = fread(output, 1, sizeof(output) - 1, capture);
+    output[size] = '\0';
+    assert(strchr(output, '\033') == NULL && strchr(output, '\007') == NULL);
+    assert(strstr(output, "CLI\\x1b[2J: path\\x0afile:7: bad\\x07\\x1b]0;title\\x07\n"));
+    assert(strstr(output, "symbol 'bad\\x1b[31m' not found"));
+    assert(fclose(capture) == 0);
     puts("base logging level tests: PASSED");
     return 0;
 }

@@ -47,17 +47,7 @@ int cli_resolve_symbol(const loader_t *ldr, const loader_symbol_t *symbol,
         err_set(err, ERR_BAD_INPUT, "symbol '%s' is undefined in this image", text);
         return FAILURE;
     }
-    unsigned int type = ELF64_ST_TYPE(elf->st_info);
-    // NOTYPE permits ordinary assembly labels such as branch_target. Unlike
-    // automatic symbolication, the user has explicitly selected this label.
-    if ((ldr->ehdr.e_type != ET_EXEC && ldr->ehdr.e_type != ET_DYN) ||
-        elf->st_shndx >= SHN_LORESERVE || elf->st_shndx >= ldr->shdr_count ||
-        (type != STT_FUNC && type != STT_OBJECT && type != STT_NOTYPE)) {
-        err_set(err, ERR_BAD_INPUT, "symbol '%s' has no ordinary image address", text);
-        return FAILURE;
-    }
-    Elf64_Xword flags = ldr->shdrs[elf->st_shndx].sh_flags;
-    if (!(flags & SHF_ALLOC) || (flags & SHF_TLS)) {
+    if (!loader_symbol_has_image_definition(ldr, symbol)) {
         err_set(err, ERR_BAD_INPUT, "symbol '%s' has no ordinary image address", text);
         return FAILURE;
     }
@@ -71,7 +61,7 @@ int cli_resolve_symbol(const loader_t *ldr, const loader_symbol_t *symbol,
  * Numeric/sign prefixes retain numeric precedence. For other tokens, exact
  * lookup wins before splitting at the rightmost +/-. The base must itself be
  * an exact name: expressions are never evaluated recursively. Arithmetic uses
- * ELF virtual byte addresses; the eventual read/fetch validates mapped ranges.
+ * mapped byte addresses; the eventual read/fetch validates mapped ranges.
  *
  * @param ldr Current image, borrowed and never modified.
  * @param text Numeric, symbol, or symbol+offset/symbol-offset token.
@@ -89,6 +79,10 @@ int cli_resolve_address(const loader_t *ldr, const char *text,
         if (cli_parse_unsigned(text, out) == SUCCESS)
             return SUCCESS;
         err_set(err, ERR_BAD_INPUT, "invalid address '%s'", text);
+        return FAILURE;
+    }
+    if (ldr->format == LOADER_IMAGE_RAW) {
+        err_set(err, ERR_BAD_INPUT, "raw images require a numeric address");
         return FAILURE;
     }
     const loader_symbol_t *symbol = loader_find_symbol(ldr, text);

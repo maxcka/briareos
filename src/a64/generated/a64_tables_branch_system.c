@@ -270,6 +270,10 @@ static const a64_operand_desc_t a64_generated_operands_br_register[] = {
 #define RET_REGISTER_ENCODING_MASK UINT32_C(0xfffffc1f)
 #define RET_REGISTER_ENCODING_VALUE UINT32_C(0xd65f0000)
 
+/* Bits 31..0: 11010110100111110000001111100000 (x = not fixed by this mask). */
+#define ERET_ENCODING_MASK UINT32_C(0xffffffff)
+#define ERET_ENCODING_VALUE UINT32_C(0xd69f03e0)
+
 static const a64_decode_desc_t a64_generated_descriptors_unconditional_branch_register[] = {
     /*
      * BR_REGISTER
@@ -325,17 +329,146 @@ static const a64_decode_desc_t a64_generated_descriptors_unconditional_branch_re
         .attributes = A64_ATTR_BRANCH,
         .hook = NULL,
     },
+    /*
+     * ERET
+     * Word: 31:0=11010110100111110000001111100000
+     * Example: eret
+     */
+    {
+        .mask = ERET_ENCODING_MASK,
+        .value = ERET_ENCODING_VALUE,
+        .opcode = A64_OPCODE_ERET,
+        .encoding = A64_ENCODING_ERET,
+        .operand_descs = NULL,
+        .operand_count = 0,
+        .attributes = A64_ATTR_BRANCH,
+        .hook = NULL,
+    },
 };
 
-/* Bits 31..0: 11010101000000110010000000011111 (x = not fixed by this mask). */
-#define NOP_NODE_MASK UINT32_C(0xffffffff)
-#define NOP_NODE_VALUE UINT32_C(0xd503201f)
+/* Bits 31..0: 11010101000000110010xxxxxxx11111 (x = not fixed by this mask). */
+#define HINTS_NODE_MASK UINT32_C(0xfffff01f)
+#define HINTS_NODE_VALUE UINT32_C(0xd503201f)
 
 /* Bits 31..0: 11010101000000110010000000011111 (x = not fixed by this mask). */
 #define NOP_ENCODING_MASK UINT32_C(0xffffffff)
 #define NOP_ENCODING_VALUE UINT32_C(0xd503201f)
 
-static const a64_decode_desc_t a64_generated_descriptors_nop[] = {
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_hint_0x02[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0x2),
+    },
+};
+
+/* Bits 31..0: 11010101000000110010000001011111 (x = not fixed by this mask). */
+#define HINT_0X02_ENCODING_MASK UINT32_C(0xffffffff)
+#define HINT_0X02_ENCODING_VALUE UINT32_C(0xd503205f)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_hint_0x03[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0x3),
+    },
+};
+
+/* Bits 31..0: 11010101000000110010000001111111 (x = not fixed by this mask). */
+#define HINT_0X03_ENCODING_MASK UINT32_C(0xffffffff)
+#define HINT_0X03_ENCODING_VALUE UINT32_C(0xd503207f)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_hint_0x04[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0x4),
+    },
+};
+
+/* Bits 31..0: 11010101000000110010000010011111 (x = not fixed by this mask). */
+#define HINT_0X04_ENCODING_MASK UINT32_C(0xffffffff)
+#define HINT_0X04_ENCODING_VALUE UINT32_C(0xd503209f)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_hint_0x05[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0x5),
+    },
+};
+
+/* Bits 31..0: 11010101000000110010000010111111 (x = not fixed by this mask). */
+#define HINT_0X05_ENCODING_MASK UINT32_C(0xffffffff)
+#define HINT_0X05_ENCODING_VALUE UINT32_C(0xd50320bf)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_hint_0x07[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0x7),
+    },
+};
+
+/* Bits 31..0: 11010101000000110010000011111111 (x = not fixed by this mask). */
+#define HINT_0X07_ENCODING_MASK UINT32_C(0xffffffff)
+#define HINT_0X07_ENCODING_VALUE UINT32_C(0xd50320ff)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_hint_0x11[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0x11),
+    },
+};
+
+/* Bits 31..0: 11010101000000110010001000111111 (x = not fixed by this mask). */
+#define HINT_0X11_ENCODING_MASK UINT32_C(0xffffffff)
+#define HINT_0X11_ENCODING_VALUE UINT32_C(0xd503223f)
+
+static const a64_decode_desc_t a64_generated_descriptors_hints[] = {
     /*
      * NOP
      * Word: 31:0=11010101000000110010000000011111
@@ -348,6 +481,96 @@ static const a64_decode_desc_t a64_generated_descriptors_nop[] = {
         .encoding = A64_ENCODING_NOP,
         .operand_descs = NULL,
         .operand_count = 0,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * HINT_0X02
+     * Word: 31:0=11010101000000110010000001011111
+     * Example: hint #0x2
+     */
+    {
+        .mask = HINT_0X02_ENCODING_MASK,
+        .value = HINT_0X02_ENCODING_VALUE,
+        .opcode = A64_OPCODE_HINT,
+        .encoding = A64_ENCODING_HINT_0X02,
+        .operand_descs = a64_generated_operands_hint_0x02,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * HINT_0X03
+     * Word: 31:0=11010101000000110010000001111111
+     * Example: hint #0x3
+     */
+    {
+        .mask = HINT_0X03_ENCODING_MASK,
+        .value = HINT_0X03_ENCODING_VALUE,
+        .opcode = A64_OPCODE_HINT,
+        .encoding = A64_ENCODING_HINT_0X03,
+        .operand_descs = a64_generated_operands_hint_0x03,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * HINT_0X04
+     * Word: 31:0=11010101000000110010000010011111
+     * Example: hint #0x4
+     */
+    {
+        .mask = HINT_0X04_ENCODING_MASK,
+        .value = HINT_0X04_ENCODING_VALUE,
+        .opcode = A64_OPCODE_HINT,
+        .encoding = A64_ENCODING_HINT_0X04,
+        .operand_descs = a64_generated_operands_hint_0x04,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * HINT_0X05
+     * Word: 31:0=11010101000000110010000010111111
+     * Example: hint #0x5
+     */
+    {
+        .mask = HINT_0X05_ENCODING_MASK,
+        .value = HINT_0X05_ENCODING_VALUE,
+        .opcode = A64_OPCODE_HINT,
+        .encoding = A64_ENCODING_HINT_0X05,
+        .operand_descs = a64_generated_operands_hint_0x05,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * HINT_0X07
+     * Word: 31:0=11010101000000110010000011111111
+     * Example: hint #0x7
+     */
+    {
+        .mask = HINT_0X07_ENCODING_MASK,
+        .value = HINT_0X07_ENCODING_VALUE,
+        .opcode = A64_OPCODE_HINT,
+        .encoding = A64_ENCODING_HINT_0X07,
+        .operand_descs = a64_generated_operands_hint_0x07,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * HINT_0X11
+     * Word: 31:0=11010101000000110010001000111111
+     * Example: hint #0x11
+     */
+    {
+        .mask = HINT_0X11_ENCODING_MASK,
+        .value = HINT_0X11_ENCODING_VALUE,
+        .opcode = A64_OPCODE_HINT,
+        .encoding = A64_ENCODING_HINT_0X11,
+        .operand_descs = a64_generated_operands_hint_0x11,
+        .operand_count = 1,
         .attributes = A64_ATTR_NONE,
         .hook = NULL,
     },
@@ -583,6 +806,512 @@ static const a64_decode_desc_t a64_generated_descriptors_test_bit_branch[] = {
     },
 };
 
+/* Bits 31..0: 1101010100x1xxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define SYSTEM_REGISTER_TRANSFER_NODE_MASK UINT32_C(0xffd00000)
+#define SYSTEM_REGISTER_TRANSFER_NODE_VALUE UINT32_C(0xd5100000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define MRS_REGISTER_OP0_LSB 0
+#define MRS_REGISTER_OP0_WIDTH 5
+#define MRS_REGISTER_OP1_LSB 5
+#define MRS_REGISTER_OP1_WIDTH 15
+
+static const a64_operand_desc_t a64_generated_operands_mrs_register[] = {
+    /*
+     * Operand 0: write register, bits 4:0.
+     * Register width: 64; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_WRITE,
+        .data.reg = {
+            .lsb = MRS_REGISTER_OP0_LSB,
+            .width = MRS_REGISTER_OP0_WIDTH,
+            .width_rule = A64_WIDTH_64,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read system register, packed o0:op1:CRn:CRm:op2.
+     */
+    {
+        .kind = A64_OPERAND_SYSTEM_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.system_reg = {
+            .lsb = MRS_REGISTER_OP1_LSB,
+            .width = MRS_REGISTER_OP1_WIDTH,
+        },
+    },
+};
+
+/* Bits 31..0: 110101010011xxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define MRS_REGISTER_ENCODING_MASK UINT32_C(0xfff00000)
+#define MRS_REGISTER_ENCODING_VALUE UINT32_C(0xd5300000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define MSR_REGISTER_OP0_LSB 5
+#define MSR_REGISTER_OP0_WIDTH 15
+#define MSR_REGISTER_OP1_LSB 0
+#define MSR_REGISTER_OP1_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_msr_register[] = {
+    /*
+     * Operand 0: write system register, packed o0:op1:CRn:CRm:op2.
+     */
+    {
+        .kind = A64_OPERAND_SYSTEM_REGISTER,
+        .access = A64_ACCESS_WRITE,
+        .data.system_reg = {
+            .lsb = MSR_REGISTER_OP0_LSB,
+            .width = MSR_REGISTER_OP0_WIDTH,
+        },
+    },
+    /*
+     * Operand 1: read register, bits 4:0.
+     * Register width: 64; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = MSR_REGISTER_OP1_LSB,
+            .width = MSR_REGISTER_OP1_WIDTH,
+            .width_rule = A64_WIDTH_64,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+};
+
+/* Bits 31..0: 110101010001xxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define MSR_REGISTER_ENCODING_MASK UINT32_C(0xfff00000)
+#define MSR_REGISTER_ENCODING_VALUE UINT32_C(0xd5100000)
+
+static const a64_decode_desc_t a64_generated_descriptors_system_register_transfer[] = {
+    /*
+     * MRS_REGISTER
+     * Word: 31:20=110101010011 | 19:5=op1 | 4:0=op0
+     * Example: mrs x0, sctlr_el3
+     * Example: mrs xzr, midr_el1
+     * Example: mrs x5, mdccint_el1
+     * Example: mrs x6, s3_0_c15_c0_0
+     * Example: mrs xzr, s3_7_c15_c15_7
+     * Example: mrs x0, s2_0_c0_c0_0
+     */
+    {
+        .mask = MRS_REGISTER_ENCODING_MASK,
+        .value = MRS_REGISTER_ENCODING_VALUE,
+        .opcode = A64_OPCODE_MRS,
+        .encoding = A64_ENCODING_MRS_REGISTER,
+        .operand_descs = a64_generated_operands_mrs_register,
+        .operand_count = 2,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * MSR_REGISTER
+     * Word: 31:20=110101010001 | 19:5=op0 | 4:0=op1
+     * Example: msr vbar_el3, x0
+     * Example: msr sctlr_el3, xzr
+     * Example: msr mdscr_el1, x30
+     * Example: msr s3_0_c15_c1_1, x2
+     * Example: msr s3_7_c15_c15_7, xzr
+     * Example: msr s2_0_c0_c0_0, x0
+     */
+    {
+        .mask = MSR_REGISTER_ENCODING_MASK,
+        .value = MSR_REGISTER_ENCODING_VALUE,
+        .opcode = A64_OPCODE_MSR,
+        .encoding = A64_ENCODING_MSR_REGISTER,
+        .operand_descs = a64_generated_operands_msr_register,
+        .operand_count = 2,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: 1101010100000xxx0100xxxxxxx11111 (x = not fixed by this mask). */
+#define PSTATE_IMMEDIATE_NODE_MASK UINT32_C(0xfff8f01f)
+#define PSTATE_IMMEDIATE_NODE_VALUE UINT32_C(0xd500401f)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define MSR_IMMEDIATE_SPSEL_OP1_LSB 8
+#define MSR_IMMEDIATE_SPSEL_OP1_WIDTH 1
+#define MSR_IMMEDIATE_SPSEL_OP1_SHIFT_MASK UINT32_C(0x00000000)
+
+static const a64_operand_desc_t a64_generated_operands_msr_immediate_spsel[] = {
+    /*
+     * Operand 0: fixed spsel PSTATE destination.
+     */
+    {
+        .kind = A64_OPERAND_PSTATE_FIELD,
+        .access = A64_ACCESS_WRITE,
+        .data.pstate_field = A64_PSTATE_SPSEL,
+    },
+    /*
+     * Operand 1: read immediate, bits 8:8.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = MSR_IMMEDIATE_SPSEL_OP1_LSB,
+            .width = MSR_IMMEDIATE_SPSEL_OP1_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = MSR_IMMEDIATE_SPSEL_OP1_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+};
+
+/* Bits 31..0: 11010101000000000100000x10111111 (x = not fixed by this mask). */
+#define MSR_IMMEDIATE_SPSEL_ENCODING_MASK UINT32_C(0xfffffeff)
+#define MSR_IMMEDIATE_SPSEL_ENCODING_VALUE UINT32_C(0xd50040bf)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define MSR_IMMEDIATE_DAIFCLR_OP1_LSB 8
+#define MSR_IMMEDIATE_DAIFCLR_OP1_WIDTH 4
+#define MSR_IMMEDIATE_DAIFCLR_OP1_SHIFT_MASK UINT32_C(0x00000000)
+
+static const a64_operand_desc_t a64_generated_operands_msr_immediate_daifclr[] = {
+    /*
+     * Operand 0: fixed daifclr PSTATE destination.
+     */
+    {
+        .kind = A64_OPERAND_PSTATE_FIELD,
+        .access = A64_ACCESS_READ_WRITE,
+        .data.pstate_field = A64_PSTATE_DAIFCLR,
+    },
+    /*
+     * Operand 1: read immediate, bits 11:8.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = MSR_IMMEDIATE_DAIFCLR_OP1_LSB,
+            .width = MSR_IMMEDIATE_DAIFCLR_OP1_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = MSR_IMMEDIATE_DAIFCLR_OP1_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+};
+
+/* Bits 31..0: 11010101000000110100xxxx11111111 (x = not fixed by this mask). */
+#define MSR_IMMEDIATE_DAIFCLR_ENCODING_MASK UINT32_C(0xfffff0ff)
+#define MSR_IMMEDIATE_DAIFCLR_ENCODING_VALUE UINT32_C(0xd50340ff)
+
+static const a64_decode_desc_t a64_generated_descriptors_pstate_immediate[] = {
+    /*
+     * MSR_IMMEDIATE_SPSEL
+     * Word: 31:9=11010101000000000100000 | 8=op1 | 7:0=10111111
+     * Example: msr spsel, #0x0
+     * Example: msr spsel, #0x1
+     */
+    {
+        .mask = MSR_IMMEDIATE_SPSEL_ENCODING_MASK,
+        .value = MSR_IMMEDIATE_SPSEL_ENCODING_VALUE,
+        .opcode = A64_OPCODE_MSR,
+        .encoding = A64_ENCODING_MSR_IMMEDIATE_SPSEL,
+        .operand_descs = a64_generated_operands_msr_immediate_spsel,
+        .operand_count = 2,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * MSR_IMMEDIATE_DAIFCLR
+     * Word: 31:12=11010101000000110100 | 11:8=op1 | 7:0=11111111
+     * Example: msr daifclr, #0x0
+     * Example: msr daifclr, #0x4
+     * Example: msr daifclr, #0xf
+     */
+    {
+        .mask = MSR_IMMEDIATE_DAIFCLR_ENCODING_MASK,
+        .value = MSR_IMMEDIATE_DAIFCLR_ENCODING_VALUE,
+        .opcode = A64_OPCODE_MSR,
+        .encoding = A64_ENCODING_MSR_IMMEDIATE_DAIFCLR,
+        .operand_descs = a64_generated_operands_msr_immediate_daifclr,
+        .operand_count = 2,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: 11010101000000110011xxxxxxx11111 (x = not fixed by this mask). */
+#define BARRIERS_NODE_MASK UINT32_C(0xfffff01f)
+#define BARRIERS_NODE_VALUE UINT32_C(0xd503301f)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_isb_sy[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0xf),
+    },
+};
+
+/* Bits 31..0: 11010101000000110011111111011111 (x = not fixed by this mask). */
+#define ISB_SY_ENCODING_MASK UINT32_C(0xffffffff)
+#define ISB_SY_ENCODING_VALUE UINT32_C(0xd5033fdf)
+
+/* Bits 31..0: 11010101000000110011111110011111 (x = not fixed by this mask). */
+#define DSB_SY_ENCODING_MASK UINT32_C(0xffffffff)
+#define DSB_SY_ENCODING_VALUE UINT32_C(0xd5033f9f)
+
+/* Extraction recipes, shared by equivalent encodings. */
+
+
+static const a64_operand_desc_t a64_generated_operands_dsb_ish[] = {
+    /*
+     * Operand 0: read the immediate fixed by the encoding pattern.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .uses_immediate_literal = true,
+        .data.immediate_literal = UINT32_C(0xb),
+    },
+};
+
+/* Bits 31..0: 11010101000000110011101110011111 (x = not fixed by this mask). */
+#define DSB_ISH_ENCODING_MASK UINT32_C(0xffffffff)
+#define DSB_ISH_ENCODING_VALUE UINT32_C(0xd5033b9f)
+
+static const a64_decode_desc_t a64_generated_descriptors_barriers[] = {
+    /*
+     * ISB_SY
+     * Word: 31:0=11010101000000110011111111011111
+     * Example: isb
+     */
+    {
+        .mask = ISB_SY_ENCODING_MASK,
+        .value = ISB_SY_ENCODING_VALUE,
+        .opcode = A64_OPCODE_ISB,
+        .encoding = A64_ENCODING_ISB_SY,
+        .operand_descs = a64_generated_operands_isb_sy,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * DSB_SY
+     * Word: 31:0=11010101000000110011111110011111
+     * Example: dsb sy
+     */
+    {
+        .mask = DSB_SY_ENCODING_MASK,
+        .value = DSB_SY_ENCODING_VALUE,
+        .opcode = A64_OPCODE_DSB,
+        .encoding = A64_ENCODING_DSB_SY,
+        .operand_descs = a64_generated_operands_isb_sy,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * DSB_ISH
+     * Word: 31:0=11010101000000110011101110011111
+     * Example: dsb ish
+     */
+    {
+        .mask = DSB_ISH_ENCODING_MASK,
+        .value = DSB_ISH_ENCODING_VALUE,
+        .opcode = A64_OPCODE_DSB,
+        .encoding = A64_ENCODING_DSB_ISH,
+        .operand_descs = a64_generated_operands_dsb_ish,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: 1101010100001xxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define SYSTEM_OPERATIONS_NODE_MASK UINT32_C(0xfff80000)
+#define SYSTEM_OPERATIONS_NODE_VALUE UINT32_C(0xd5080000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define SYS_OP0_LSB 16
+#define SYS_OP0_WIDTH 3
+#define SYS_OP0_SHIFT_MASK UINT32_C(0x00000000)
+#define SYS_OP1_LSB 12
+#define SYS_OP1_WIDTH 4
+#define SYS_OP2_LSB 8
+#define SYS_OP2_WIDTH 4
+#define SYS_OP3_LSB 5
+#define SYS_OP3_WIDTH 3
+#define SYS_OP3_SHIFT_MASK UINT32_C(0x00000000)
+#define SYS_OP4_LSB 0
+#define SYS_OP4_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_sys[] = {
+    /*
+     * Operand 0: read immediate, bits 18:16.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = SYS_OP0_LSB,
+            .width = SYS_OP0_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = SYS_OP0_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 1: read a four-bit Cn/Cm selector.
+     */
+    {
+        .kind = A64_OPERAND_CONTROL_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.control_reg = {
+            .lsb = SYS_OP1_LSB,
+            .width = SYS_OP1_WIDTH,
+        },
+    },
+    /*
+     * Operand 2: read a four-bit Cn/Cm selector.
+     */
+    {
+        .kind = A64_OPERAND_CONTROL_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.control_reg = {
+            .lsb = SYS_OP2_LSB,
+            .width = SYS_OP2_WIDTH,
+        },
+    },
+    /*
+     * Operand 3: read immediate, bits 7:5.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = SYS_OP3_LSB,
+            .width = SYS_OP3_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = SYS_OP3_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 4: read register, bits 4:0.
+     * Register width: 64; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = SYS_OP4_LSB,
+            .width = SYS_OP4_WIDTH,
+            .width_rule = A64_WIDTH_64,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+};
+
+/* Bits 31..0: 1101010100001xxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define SYS_ENCODING_MASK UINT32_C(0xfff80000)
+#define SYS_ENCODING_VALUE UINT32_C(0xd5080000)
+
+static const a64_decode_desc_t a64_generated_descriptors_system_operations[] = {
+    /*
+     * SYS
+     * Word: 31:19=1101010100001 | 18:16=op0 | 15:12=op1 | 11:8=op2 | 7:5=op3 | 4:0=op4
+     * Example: sys #0x3, C7, C10, #0x1, x0
+     * Example: sys #0x0, C7, C6, #0x2, x11
+     * Example: sys #0x0, C7, C14, #0x2, x11
+     * Example: sys #0x0, C7, C10, #0x2, x11
+     * Example: sys #0x6, C8, C7, #0x0
+     * Example: sys #0x3, C7, C14, #0x1, x0
+     * Example: sys #0x0, C7, C6, #0x1, x0
+     * Example: sys #0x6, C8, C3, #0x1
+     * Example: sys #0x3, C7, C4, #0x1, x0
+     * Example: sys #0x6, C7, C8, #0x0, x0
+     * Example: sys #0x4, C7, C8, #0x0, x0
+     * Example: sys #0x0, C7, C8, #0x0, x0
+     * Example: sys #0x0, C0, C0, #0x0, x30
+     * Example: sys #0x7, C15, C15, #0x7
+     * Example: sys #0x3, C7, C10, #0x1
+     */
+    {
+        .mask = SYS_ENCODING_MASK,
+        .value = SYS_ENCODING_VALUE,
+        .opcode = A64_OPCODE_SYS,
+        .encoding = A64_ENCODING_SYS,
+        .operand_descs = a64_generated_operands_sys,
+        .operand_count = 5,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: 11010100xxxxxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define EXCEPTION_GENERATION_NODE_MASK UINT32_C(0xff000000)
+#define EXCEPTION_GENERATION_NODE_VALUE UINT32_C(0xd4000000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define SMC_OP0_LSB 5
+#define SMC_OP0_WIDTH 16
+#define SMC_OP0_SHIFT_MASK UINT32_C(0x00000000)
+
+static const a64_operand_desc_t a64_generated_operands_smc[] = {
+    /*
+     * Operand 0: read immediate, bits 20:5.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = SMC_OP0_LSB,
+            .width = SMC_OP0_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = SMC_OP0_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+};
+
+/* Bits 31..0: 11010100000xxxxxxxxxxxxxxxx00011 (x = not fixed by this mask). */
+#define SMC_ENCODING_MASK UINT32_C(0xffe0001f)
+#define SMC_ENCODING_VALUE UINT32_C(0xd4000003)
+
+static const a64_decode_desc_t a64_generated_descriptors_exception_generation[] = {
+    /*
+     * SMC
+     * Word: 31:21=11010100000 | 20:5=op0 | 4:0=00011
+     * Example: smc #0x0
+     * Example: smc #0x1234
+     * Example: smc #0xffff
+     */
+    {
+        .mask = SMC_ENCODING_MASK,
+        .value = SMC_ENCODING_VALUE,
+        .opcode = A64_OPCODE_SMC,
+        .encoding = A64_ENCODING_SMC,
+        .operand_descs = a64_generated_operands_smc,
+        .operand_count = 1,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
 const a64_decode_node_t a64_generated_nodes_branch_system[] = {
     /*
      * unconditional_branch
@@ -629,19 +1358,19 @@ const a64_decode_node_t a64_generated_nodes_branch_system[] = {
         .kind = A64_DECODE_NODE_LEAF,
         .data.leaf = {
             .descriptors = a64_generated_descriptors_unconditional_branch_register,
-            .descriptor_count = 3,
+            .descriptor_count = 4,
         },
     },
     /*
-     * nop
+     * hints
      */
     {
-        .mask = NOP_NODE_MASK,
-        .value = NOP_NODE_VALUE,
+        .mask = HINTS_NODE_MASK,
+        .value = HINTS_NODE_VALUE,
         .kind = A64_DECODE_NODE_LEAF,
         .data.leaf = {
-            .descriptors = a64_generated_descriptors_nop,
-            .descriptor_count = 1,
+            .descriptors = a64_generated_descriptors_hints,
+            .descriptor_count = 7,
         },
     },
     /*
@@ -654,6 +1383,66 @@ const a64_decode_node_t a64_generated_nodes_branch_system[] = {
         .data.leaf = {
             .descriptors = a64_generated_descriptors_test_bit_branch,
             .descriptor_count = 2,
+        },
+    },
+    /*
+     * system_register_transfer
+     */
+    {
+        .mask = SYSTEM_REGISTER_TRANSFER_NODE_MASK,
+        .value = SYSTEM_REGISTER_TRANSFER_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_system_register_transfer,
+            .descriptor_count = 2,
+        },
+    },
+    /*
+     * pstate_immediate
+     */
+    {
+        .mask = PSTATE_IMMEDIATE_NODE_MASK,
+        .value = PSTATE_IMMEDIATE_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_pstate_immediate,
+            .descriptor_count = 2,
+        },
+    },
+    /*
+     * barriers
+     */
+    {
+        .mask = BARRIERS_NODE_MASK,
+        .value = BARRIERS_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_barriers,
+            .descriptor_count = 3,
+        },
+    },
+    /*
+     * system_operations
+     */
+    {
+        .mask = SYSTEM_OPERATIONS_NODE_MASK,
+        .value = SYSTEM_OPERATIONS_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_system_operations,
+            .descriptor_count = 1,
+        },
+    },
+    /*
+     * exception_generation
+     */
+    {
+        .mask = EXCEPTION_GENERATION_NODE_MASK,
+        .value = EXCEPTION_GENERATION_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_exception_generation,
+            .descriptor_count = 1,
         },
     },
 };

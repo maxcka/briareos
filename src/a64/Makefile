@@ -5,10 +5,12 @@ CC = gcc
 AR = ar
 CFLAGS = -Wall -Wextra -g3 -I../../include
 ARFLAGS = rcs
-SRC = decoder.c formatter.c a64_hooks.c a64_table_validation.c simd_immediate.c \
+SRC = decoder.c flow.c formatter.c a64_hooks.c a64_table_validation.c simd_immediate.c \
+	system_registers.c \
 	generated/a64_tables.c generated/a64_tables_data_processing_immediate.c \
 	generated/a64_tables_branch_system.c generated/a64_tables_load_store.c \
-	generated/a64_tables_data_processing_register.c generated/a64_tables_simd_fp.c
+	generated/a64_tables_data_processing_register.c generated/a64_tables_simd_fp.c \
+	generated/a64_tables_reserved.c
 OBJ = $(SRC:.c=.o)
 HEADERS = $(wildcard ../../include/a64/*.h ../../include/a64/generated/*.h ../../include/a64/internal/*.h \
 	../../include/a64/internal/generated/*.h \

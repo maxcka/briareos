@@ -16,7 +16,8 @@ def run(commands, image=fixture):
         input='\n'.join(prefix + commands), text=True, capture_output=True, timeout=5)
 def addresses(result):
     """Extract only disassembly row PCs, retaining duplicates from retried scans."""
-    return [int(address, 16) for address in re.findall(r'^0x([0-9a-f]{16})(?: <[^>]+>)?:', result.stdout, re.M)]
+    pcs = re.findall(r'^0x(0|[1-9a-f][0-9a-f]{0,15})(?: <[^>]+>)?:', result.stdout, re.M)
+    return [int(address, 16) for address in pcs]
 result = run(['disassemble main'])
 assert result.returncode == 0 and addresses(result) == list(range(0x10000,0x10040,4))
 # A short function must not include its neighboring data, while explicit counts
@@ -70,7 +71,7 @@ result = run(['disassemble main', 'disassemble 0x10000 2'], repo / 'tests/data/v
 assert result.returncode == 1 and addresses(result) == [0x10000,0x10004]
 for command in ['disassemble main']:
     result = run([command], None)
-    assert result.returncode == 1 and 'no ELF is loaded' in result.stderr
+    assert result.returncode == 1 and 'no image is loaded' in result.stderr
 result = run(['help', 'next', 'next 4', 'function main', 'disassemble main'])
 assert result.returncode == 1 and result.stderr.count('unknown command') == 3
 assert not re.search(r'^(?:function|next)(?: |$)', result.stdout, re.M)

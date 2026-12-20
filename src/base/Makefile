@@ -5,7 +5,7 @@ CC = gcc
 AR = ar
 CFLAGS = -Wall -Wextra -g3 -I../../include
 ARFLAGS = rcs
-SRC = error.c log.c
+SRC = error.c log.c text.c
 OBJ = $(SRC:.c=.o)
 LIB = ../../lib/libbase.a
 
@@ -15,7 +15,7 @@ $(LIB): $(OBJ)
 	mkdir -p $(@D)
 	$(AR) $(ARFLAGS) $@ $^
 
-%.o: %.c ../../include/base/error.h ../../include/base/log.h
+%.o: %.c $(wildcard ../../include/base/*.h ../../include/base/internal/*.h)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

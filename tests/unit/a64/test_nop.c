@@ -34,13 +34,22 @@ int main(void) {
     /* The seven-bit HINT immediate is CRm:op2 at 11:5. Only zero is NOP;
      * other architectural hints must not inherit this descriptor. */
     for (uint32_t hint = 1; hint < 128; hint++) {
+        const uint32_t word = nop | (hint << 5);
+        if (hint == 2 || hint == 3 || hint == 4 || hint == 5 || hint == 7 || hint == 0x11) {
+            assert(a64_decode(word, 0, &instruction, NULL) == SUCCESS);
+            assert(instruction.opcode == A64_OPCODE_HINT && instruction.operand_count == 1);
+            assert(instruction.operands[0].kind == A64_OPERAND_IMMEDIATE);
+            assert(instruction.operands[0].access == A64_ACCESS_READ);
+            assert(instruction.operands[0].value.imm == hint);
+            continue;
+        }
         memset(&instruction, 0xa5, sizeof(instruction));
         memcpy(&snapshot, &instruction, sizeof(snapshot));
         err_clear(&error);
-        assert(a64_decode(nop | (hint << 5), 0, &instruction, &error) == FAILURE);
+        assert(a64_decode(word, 0, &instruction, &error) == FAILURE);
         assert(error.code == ERR_UNSUPP);
         assert(memcmp(&instruction, &snapshot, sizeof(instruction)) == 0);
-        assert(a64_decode(nop | (hint << 5), 0, &instruction, NULL) == FAILURE);
+        assert(a64_decode(word, 0, &instruction, NULL) == FAILURE);
         assert(memcmp(&instruction, &snapshot, sizeof(instruction)) == 0);
     }
     for (unsigned int bit = 0; bit < 32; bit++) {

@@ -36,6 +36,7 @@ static void test_branch_forms(void) {
     assert_format(UINT32_C(0x14000007), "b 0x401c\n");
     assert_format(UINT32_C(0x97ffffff), "bl 0x3ffc\n");
     assert_format(UINT32_C(0x540000a0), "b.eq 0x4014\n");
+    assert_format(UINT32_C(0xd69f03e0), "eret\n");
 }
 
 static void test_load_store_forms(void) {
@@ -66,6 +67,12 @@ static void test_bad_arguments(void) {
     assert(err.code == ERR_BAD_INPUT);
 
     insn.opcode = A64_OPCODE_INVALID;
+    err_clear(&err);
+    assert(a64_fprint_insn(out, &insn, &err) == FAILURE);
+    assert(err.code == ERR_BAD_INPUT);
+
+    insn.opcode = A64_OPCODE_ERET;
+    insn.operand_count = 1;
     err_clear(&err);
     assert(a64_fprint_insn(out, &insn, &err) == FAILURE);
     assert(err.code == ERR_BAD_INPUT);

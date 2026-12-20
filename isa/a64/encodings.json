@@ -1,5 +1,5 @@
 {
-    "schema_version": 9,
+    "schema_version": 12,
     "opcodes": [
         "ADD",
         "ADDS",
@@ -65,7 +65,27 @@
         "USHLL",
         "USHLL2",
         "UADDW",
-        "UADDW2"
+        "UADDW2",
+        "MRS",
+        "MSR",
+        "ISB",
+        "DSB",
+        "HINT",
+        "SYS",
+        "ERET",
+        "CCMP",
+        "CCMN",
+        "CSINV",
+        "LSLV",
+        "LSRV",
+        "CLZ",
+        "RBIT",
+        "SMADDL",
+        "LDAXR",
+        "STXR",
+        "STLR",
+        "UDF",
+        "SMC"
     ],
     "encodings": [
         {
@@ -22669,6 +22689,1239 @@
                     "word": "0x6ea710e7"
                 }
             ]
+        },
+        {
+            "id": "MRS_REGISTER",
+            "opcode": "MRS",
+            "mask": "0xfff00000",
+            "value": "0xd5300000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "system_register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 15
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd53e1000",
+                    "address": "0x0e090030",
+                    "assembly": "mrs x0, sctlr_el3"
+                },
+                {
+                    "word": "0xd538001f",
+                    "address": "0x4",
+                    "assembly": "mrs xzr, midr_el1"
+                },
+                {
+                    "word": "0xd5300205",
+                    "address": "0x8",
+                    "assembly": "mrs x5, mdccint_el1"
+                },
+                {
+                    "word": "0xd538f006",
+                    "address": "0xc",
+                    "assembly": "mrs x6, s3_0_c15_c0_0"
+                },
+                {
+                    "word": "0xd53fffff",
+                    "address": "0x10",
+                    "assembly": "mrs xzr, s3_7_c15_c15_7"
+                },
+                {
+                    "word": "0xd5300000",
+                    "address": "0x14",
+                    "assembly": "mrs x0, s2_0_c0_c0_0"
+                }
+            ]
+        },
+        {
+            "id": "MSR_REGISTER",
+            "opcode": "MSR",
+            "mask": "0xfff00000",
+            "value": "0xd5100000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "system_register",
+                    "access": "write",
+                    "lsb": 5,
+                    "width": 15
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd51ec000",
+                    "address": "0x0e090014",
+                    "assembly": "msr vbar_el3, x0"
+                },
+                {
+                    "word": "0xd51e101f",
+                    "address": "0x1c",
+                    "assembly": "msr sctlr_el3, xzr"
+                },
+                {
+                    "word": "0xd510025e",
+                    "address": "0x20",
+                    "assembly": "msr mdscr_el1, x30"
+                },
+                {
+                    "word": "0xd518f122",
+                    "address": "0x24",
+                    "assembly": "msr s3_0_c15_c1_1, x2"
+                },
+                {
+                    "word": "0xd51fffff",
+                    "address": "0x28",
+                    "assembly": "msr s3_7_c15_c15_7, xzr"
+                },
+                {
+                    "word": "0xd5100000",
+                    "address": "0x2c",
+                    "assembly": "msr s2_0_c0_c0_0, x0"
+                }
+            ]
+        },
+        {
+            "id": "MSR_IMMEDIATE_SPSEL",
+            "opcode": "MSR",
+            "mask": "0xfffffeff",
+            "value": "0xd50040bf",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "pstate_field",
+                    "access": "write",
+                    "field": "spsel"
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 8,
+                    "width": 1
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd50040bf",
+                    "address": "0x0e09011c",
+                    "assembly": "msr spsel, #0x0"
+                },
+                {
+                    "word": "0xd50041bf",
+                    "address": "0x34",
+                    "assembly": "msr spsel, #0x1"
+                }
+            ]
+        },
+        {
+            "id": "MSR_IMMEDIATE_DAIFCLR",
+            "opcode": "MSR",
+            "mask": "0xfffff0ff",
+            "value": "0xd50340ff",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "pstate_field",
+                    "access": "read_write",
+                    "field": "daifclr"
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 8,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd50340ff",
+                    "address": "0x3c",
+                    "assembly": "msr daifclr, #0x0"
+                },
+                {
+                    "word": "0xd50344ff",
+                    "address": "0x0e090078",
+                    "assembly": "msr daifclr, #0x4"
+                },
+                {
+                    "word": "0xd5034fff",
+                    "address": "0x44",
+                    "assembly": "msr daifclr, #0xf"
+                }
+            ]
+        },
+        {
+            "id": "ISB_SY",
+            "opcode": "ISB",
+            "mask": "0xffffffff",
+            "value": "0xd5033fdf",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 8,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd5033fdf",
+                    "address": "0xe090018",
+                    "assembly": "isb"
+                }
+            ]
+        },
+        {
+            "id": "DSB_SY",
+            "opcode": "DSB",
+            "mask": "0xffffffff",
+            "value": "0xd5033f9f",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 8,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd5033f9f",
+                    "address": "0xe090e60",
+                    "assembly": "dsb sy"
+                }
+            ]
+        },
+        {
+            "id": "DSB_ISH",
+            "opcode": "DSB",
+            "mask": "0xffffffff",
+            "value": "0xd5033b9f",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 8,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd5033b9f",
+                    "address": "0xe091100",
+                    "assembly": "dsb ish"
+                }
+            ]
+        },
+        {
+            "id": "HINT_0X02",
+            "opcode": "HINT",
+            "mask": "0xffffffff",
+            "value": "0xd503205f",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 7
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd503205f",
+                    "address": "0xe091a28",
+                    "assembly": "hint #0x2"
+                }
+            ]
+        },
+        {
+            "id": "HINT_0X03",
+            "opcode": "HINT",
+            "mask": "0xffffffff",
+            "value": "0xd503207f",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 7
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd503207f",
+                    "address": "0xe0919e0",
+                    "assembly": "hint #0x3"
+                }
+            ]
+        },
+        {
+            "id": "HINT_0X04",
+            "opcode": "HINT",
+            "mask": "0xffffffff",
+            "value": "0xd503209f",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 7
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd503209f",
+                    "address": "0xe096a28",
+                    "assembly": "hint #0x4"
+                }
+            ]
+        },
+        {
+            "id": "HINT_0X05",
+            "opcode": "HINT",
+            "mask": "0xffffffff",
+            "value": "0xd50320bf",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 7
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd50320bf",
+                    "address": "0xe096ee8",
+                    "assembly": "hint #0x5"
+                }
+            ]
+        },
+        {
+            "id": "HINT_0X07",
+            "opcode": "HINT",
+            "mask": "0xffffffff",
+            "value": "0xd50320ff",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 7
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd50320ff",
+                    "address": "0xe0920d8",
+                    "assembly": "hint #0x7"
+                }
+            ]
+        },
+        {
+            "id": "HINT_0X11",
+            "opcode": "HINT",
+            "mask": "0xffffffff",
+            "value": "0xd503223f",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "fixed_immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 7
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd503223f",
+                    "address": "0xe091a40",
+                    "assembly": "hint #0x11"
+                }
+            ]
+        },
+        {
+            "id": "SYS",
+            "opcode": "SYS",
+            "mask": "0xfff80000",
+            "value": "0xd5080000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 3
+                },
+                {
+                    "kind": "control_register",
+                    "access": "read",
+                    "lsb": 12,
+                    "width": 4
+                },
+                {
+                    "kind": "control_register",
+                    "access": "read",
+                    "lsb": 8,
+                    "width": 4
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 3
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd50b7a20",
+                    "address": "0xe090e50",
+                    "assembly": "sys #0x3, C7, C10, #0x1, x0"
+                },
+                {
+                    "word": "0xd508764b",
+                    "address": "0xe0914ec",
+                    "assembly": "sys #0x0, C7, C6, #0x2, x11"
+                },
+                {
+                    "word": "0xd5087e4b",
+                    "address": "0xe09150c",
+                    "assembly": "sys #0x0, C7, C14, #0x2, x11"
+                },
+                {
+                    "word": "0xd5087a4b",
+                    "address": "0xe09152c",
+                    "assembly": "sys #0x0, C7, C10, #0x2, x11"
+                },
+                {
+                    "word": "0xd50e871f",
+                    "address": "0xe091654",
+                    "assembly": "sys #0x6, C8, C7, #0x0"
+                },
+                {
+                    "word": "0xd50b7e20",
+                    "address": "0xe0916cc",
+                    "assembly": "sys #0x3, C7, C14, #0x1, x0"
+                },
+                {
+                    "word": "0xd5087620",
+                    "address": "0xe0917b0",
+                    "assembly": "sys #0x0, C7, C6, #0x1, x0"
+                },
+                {
+                    "word": "0xd50e833f",
+                    "address": "0xe091804",
+                    "assembly": "sys #0x6, C8, C3, #0x1"
+                },
+                {
+                    "word": "0xd50b7420",
+                    "address": "0xe092068",
+                    "assembly": "sys #0x3, C7, C4, #0x1, x0"
+                },
+                {
+                    "word": "0xd50e7800",
+                    "address": "0xe094138",
+                    "assembly": "sys #0x6, C7, C8, #0x0, x0"
+                },
+                {
+                    "word": "0xd50c7800",
+                    "address": "0xe094158",
+                    "assembly": "sys #0x4, C7, C8, #0x0, x0"
+                },
+                {
+                    "word": "0xd5087800",
+                    "address": "0xe094160",
+                    "assembly": "sys #0x0, C7, C8, #0x0, x0"
+                },
+                {
+                    "word": "0xd508001e",
+                    "address": "0x54",
+                    "assembly": "sys #0x0, C0, C0, #0x0, x30"
+                },
+                {
+                    "word": "0xd50fffff",
+                    "address": "0x58",
+                    "assembly": "sys #0x7, C15, C15, #0x7"
+                },
+                {
+                    "word": "0xd50b7a3f",
+                    "address": "0x5c",
+                    "assembly": "sys #0x3, C7, C10, #0x1"
+                }
+            ]
+        },
+        {
+            "id": "ERET",
+            "opcode": "ERET",
+            "mask": "0xffffffff",
+            "value": "0xd69f03e0",
+            "attributes": [
+                "BRANCH"
+            ],
+            "operands": [],
+            "examples": [
+                {
+                    "word": "0xd69f03e0",
+                    "address": "0xe0915fc",
+                    "assembly": "eret"
+                }
+            ]
+        },
+        {
+            "id": "CCMP_REGISTER",
+            "opcode": "CCMP",
+            "mask": "0x7fe00c10",
+            "value": "0x7a400000",
+            "attributes": [
+                "SETS_FLAGS"
+            ],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 4
+                },
+                {
+                    "kind": "condition",
+                    "access": "read",
+                    "lsb": 12,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "ccmp w20, w0, #0x0, ne",
+                    "word": "0x7a401280"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "ccmp x0, x1, #0x2, cs",
+                    "word": "0xfa412002"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "ccmp wzr, wzr, #0xf, nv",
+                    "word": "0x7a5ff3ef"
+                },
+                {
+                    "address": "0x100c",
+                    "assembly": "ccmp xzr, x30, #0x7, al",
+                    "word": "0xfa5ee3e7"
+                }
+            ]
+        },
+        {
+            "id": "CCMP_IMMEDIATE_64",
+            "opcode": "CCMP",
+            "mask": "0xffe00c10",
+            "value": "0xfa400800",
+            "attributes": [
+                "SETS_FLAGS"
+            ],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 4
+                },
+                {
+                    "kind": "condition",
+                    "access": "read",
+                    "lsb": 12,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "ccmp x0, #0x2, #0x0, ne",
+                    "word": "0xfa421800"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "ccmp xzr, #0x1f, #0xf, nv",
+                    "word": "0xfa5ffbef"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "ccmp x30, #0x0, #0x1, al",
+                    "word": "0xfa40ebc1"
+                }
+            ]
+        },
+        {
+            "id": "CCMN_IMMEDIATE_32",
+            "opcode": "CCMN",
+            "mask": "0xffe00c10",
+            "value": "0x3a400800",
+            "attributes": [
+                "SETS_FLAGS"
+            ],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5
+                },
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 4
+                },
+                {
+                    "kind": "condition",
+                    "access": "read",
+                    "lsb": 12,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "ccmn w0, #0x6, #0x4, ne",
+                    "word": "0x3a461804"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "ccmn wzr, #0x1f, #0xf, nv",
+                    "word": "0x3a5ffbef"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "ccmn w30, #0x0, #0x1, al",
+                    "word": "0x3a40ebc1"
+                }
+            ]
+        },
+        {
+            "id": "CSINV",
+            "opcode": "CSINV",
+            "mask": "0x7fe00c00",
+            "value": "0x5a800000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "condition",
+                    "access": "read",
+                    "lsb": 12,
+                    "width": 4
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "csinv w0, wzr, wzr, ls",
+                    "word": "0x5a9f93e0"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "csinv x0, x0, xzr, eq",
+                    "word": "0xda9f0000"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "csinv xzr, x30, x1, nv",
+                    "word": "0xda81f3df"
+                }
+            ]
+        },
+        {
+            "id": "LSLV",
+            "opcode": "LSLV",
+            "mask": "0x7fe0fc00",
+            "value": "0x1ac02000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "lslv w9, w4, w5",
+                    "word": "0x1ac52089"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "lslv x2, x2, x3",
+                    "word": "0x9ac32042"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "lslv wzr, wzr, w30",
+                    "word": "0x1ade23ff"
+                },
+                {
+                    "address": "0x100c",
+                    "assembly": "lslv x5, xzr, xzr",
+                    "word": "0x9adf23e5"
+                }
+            ]
+        },
+        {
+            "id": "LSRV_64",
+            "opcode": "LSRV",
+            "mask": "0xffe0fc00",
+            "value": "0x9ac02400",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "lsrv x0, x4, x5",
+                    "word": "0x9ac52480"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "lsrv xzr, x30, xzr",
+                    "word": "0x9adf27df"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "lsrv x30, x30, x30",
+                    "word": "0x9ade27de"
+                }
+            ]
+        },
+        {
+            "id": "CLZ",
+            "opcode": "CLZ",
+            "mask": "0x7ffffc00",
+            "value": "0x5ac01000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "sf",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "clz w5, w4",
+                    "word": "0x5ac01085"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "clz x2, x2",
+                    "word": "0xdac01042"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "clz wzr, wzr",
+                    "word": "0x5ac013ff"
+                },
+                {
+                    "address": "0x100c",
+                    "assembly": "clz x30, xzr",
+                    "word": "0xdac013fe"
+                }
+            ]
+        },
+        {
+            "id": "RBIT_64",
+            "opcode": "RBIT",
+            "mask": "0xfffffc00",
+            "value": "0xdac00000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "rbit x2, x2",
+                    "word": "0xdac00042"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "rbit xzr, xzr",
+                    "word": "0xdac003ff"
+                }
+            ]
+        },
+        {
+            "id": "SMADDL",
+            "opcode": "SMADDL",
+            "mask": "0xffe08000",
+            "value": "0x9b200000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 16,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 10,
+                    "width": 5,
+                    "width_rule": "64",
+                    "reg31": "zero"
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "smaddl x24, w24, w1, x2",
+                    "word": "0x9b210b18"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "smaddl x30, w1, w2, xzr",
+                    "word": "0x9b227c3e"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "smaddl xzr, wzr, wzr, x30",
+                    "word": "0x9b3f7bff"
+                }
+            ]
+        },
+        {
+            "id": "LDAXR_32",
+            "opcode": "LDAXR",
+            "mask": "0xffe08000",
+            "value": "0x88408000",
+            "attributes": [
+                "LOAD",
+                "ACQUIRE",
+                "EXCLUSIVE"
+            ],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "memory",
+                    "access": "read",
+                    "mode": "offset",
+                    "access_width": 32,
+                    "base_access": "read",
+                    "base": {
+                        "lsb": 5,
+                        "width": 5,
+                        "width_rule": "64",
+                        "reg31": "sp"
+                    },
+                    "offset": {
+                        "kind": "none"
+                    }
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "ldaxr w2, [x0]",
+                    "word": "0x885ffc02"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "ldaxr wzr, [sp]",
+                    "word": "0x885fffff"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "ldaxr w30, [x30]",
+                    "word": "0x885fffde"
+                },
+                {
+                    "address": "0x100c",
+                    "assembly": "ldaxr w2, [x0]",
+                    "word": "0x8840fc02"
+                }
+            ],
+            "hook": "complete_ldaxr"
+        },
+        {
+            "id": "STXR_32",
+            "opcode": "STXR",
+            "mask": "0xffe08000",
+            "value": "0x88000000",
+            "attributes": [
+                "STORE",
+                "EXCLUSIVE"
+            ],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "write",
+                    "lsb": 16,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "memory",
+                    "access": "write",
+                    "mode": "offset",
+                    "access_width": 32,
+                    "base_access": "read",
+                    "base": {
+                        "lsb": 5,
+                        "width": 5,
+                        "width_rule": "64",
+                        "reg31": "sp"
+                    },
+                    "offset": {
+                        "kind": "none"
+                    }
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "stxr w2, w1, [x0]",
+                    "word": "0x88027c01"
+                },
+                {
+                    "address": "0x1000",
+                    "assembly": "stxr wzr, w1, [x2]",
+                    "word": "0x881f7c41"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "stxr w2, wzr, [x30]",
+                    "word": "0x88027fdf"
+                },
+                {
+                    "address": "0x100c",
+                    "assembly": "stxr w2, w1, [x0]",
+                    "word": "0x88020001"
+                }
+            ],
+            "hook": "validate_stxr"
+        },
+        {
+            "id": "STLR_32",
+            "opcode": "STLR",
+            "mask": "0xffe08000",
+            "value": "0x88808000",
+            "attributes": [
+                "STORE",
+                "RELEASE"
+            ],
+            "operands": [
+                {
+                    "kind": "register",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 5,
+                    "width_rule": "32",
+                    "reg31": "zero"
+                },
+                {
+                    "kind": "memory",
+                    "access": "write",
+                    "mode": "offset",
+                    "access_width": 32,
+                    "base_access": "read",
+                    "base": {
+                        "lsb": 5,
+                        "width": 5,
+                        "width_rule": "64",
+                        "reg31": "sp"
+                    },
+                    "offset": {
+                        "kind": "none"
+                    }
+                }
+            ],
+            "examples": [
+                {
+                    "address": "0x1000",
+                    "assembly": "stlr wzr, [x0]",
+                    "word": "0x889ffc1f"
+                },
+                {
+                    "address": "0x1004",
+                    "assembly": "stlr w30, [sp]",
+                    "word": "0x889ffffe"
+                },
+                {
+                    "address": "0x1008",
+                    "assembly": "stlr w3, [x3]",
+                    "word": "0x889ffc63"
+                },
+                {
+                    "address": "0x100c",
+                    "assembly": "stlr wzr, [x0]",
+                    "word": "0x8880fc1f"
+                }
+            ]
+        },
+        {
+            "id": "UDF",
+            "opcode": "UDF",
+            "mask": "0xffff0000",
+            "value": "0x00000000",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 0,
+                    "width": 16
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0x00000000",
+                    "address": "0x1000",
+                    "assembly": "udf #0x0"
+                },
+                {
+                    "word": "0x00001234",
+                    "address": "0x1004",
+                    "assembly": "udf #0x1234"
+                },
+                {
+                    "word": "0x0000ffff",
+                    "address": "0x1008",
+                    "assembly": "udf #0xffff"
+                }
+            ]
+        },
+        {
+            "id": "SMC",
+            "opcode": "SMC",
+            "mask": "0xffe0001f",
+            "value": "0xd4000003",
+            "attributes": [],
+            "operands": [
+                {
+                    "kind": "immediate",
+                    "access": "read",
+                    "lsb": 5,
+                    "width": 16
+                }
+            ],
+            "examples": [
+                {
+                    "word": "0xd4000003",
+                    "address": "0x1084",
+                    "assembly": "smc #0x0"
+                },
+                {
+                    "word": "0xd4024683",
+                    "address": "0x1004",
+                    "assembly": "smc #0x1234"
+                },
+                {
+                    "word": "0xd41fffe3",
+                    "address": "0x1008",
+                    "assembly": "smc #0xffff"
+                }
+            ]
         }
     ],
     "roots": [
@@ -22768,15 +24021,22 @@
                     "encodings": [
                         "BR_REGISTER",
                         "BLR_REGISTER",
-                        "RET_REGISTER"
+                        "RET_REGISTER",
+                        "ERET"
                     ]
                 },
                 {
-                    "name": "nop",
-                    "mask": "0xffffffff",
+                    "name": "hints",
+                    "mask": "0xfffff01f",
                     "value": "0xd503201f",
                     "encodings": [
-                        "NOP"
+                        "NOP",
+                        "HINT_0X02",
+                        "HINT_0X03",
+                        "HINT_0X04",
+                        "HINT_0X05",
+                        "HINT_0X07",
+                        "HINT_0X11"
                     ]
                 },
                 {
@@ -22786,6 +24046,50 @@
                     "encodings": [
                         "TBZ",
                         "TBNZ"
+                    ]
+                },
+                {
+                    "name": "system_register_transfer",
+                    "mask": "0xffd00000",
+                    "value": "0xd5100000",
+                    "encodings": [
+                        "MRS_REGISTER",
+                        "MSR_REGISTER"
+                    ]
+                },
+                {
+                    "name": "pstate_immediate",
+                    "mask": "0xfff8f01f",
+                    "value": "0xd500401f",
+                    "encodings": [
+                        "MSR_IMMEDIATE_SPSEL",
+                        "MSR_IMMEDIATE_DAIFCLR"
+                    ]
+                },
+                {
+                    "name": "barriers",
+                    "mask": "0xfffff01f",
+                    "value": "0xd503301f",
+                    "encodings": [
+                        "ISB_SY",
+                        "DSB_SY",
+                        "DSB_ISH"
+                    ]
+                },
+                {
+                    "name": "system_operations",
+                    "mask": "0xfff80000",
+                    "value": "0xd5080000",
+                    "encodings": [
+                        "SYS"
+                    ]
+                },
+                {
+                    "name": "exception_generation",
+                    "mask": "0xff000000",
+                    "value": "0xd4000000",
+                    "encodings": [
+                        "SMC"
                     ]
                 }
             ]
@@ -22975,6 +24279,16 @@
                         "LDP_SIMD_SIGNED_OFFSET_128",
                         "STP_SIMD_SIGNED_OFFSET_128"
                     ]
+                },
+                {
+                    "name": "exclusive_and_ordered",
+                    "mask": "0x3f000000",
+                    "value": "0x08000000",
+                    "encodings": [
+                        "LDAXR_32",
+                        "STXR_32",
+                        "STLR_32"
+                    ]
                 }
             ]
         },
@@ -23054,7 +24368,8 @@
                     "value": "0x1a800000",
                     "encodings": [
                         "CSEL",
-                        "CSINC"
+                        "CSINC",
+                        "CSINV"
                     ]
                 },
                 {
@@ -23076,12 +24391,41 @@
                     ]
                 },
                 {
-                    "name": "integer_division",
-                    "mask": "0x1fe00000",
+                    "name": "two_source",
+                    "mask": "0x5fe00000",
                     "value": "0x1ac00000",
                     "encodings": [
                         "SDIV",
-                        "UDIV"
+                        "UDIV",
+                        "LSLV",
+                        "LSRV_64"
+                    ]
+                },
+                {
+                    "name": "conditional_compare",
+                    "mask": "0x1fe00000",
+                    "value": "0x1a400000",
+                    "encodings": [
+                        "CCMP_REGISTER",
+                        "CCMP_IMMEDIATE_64",
+                        "CCMN_IMMEDIATE_32"
+                    ]
+                },
+                {
+                    "name": "one_source",
+                    "mask": "0x5fe00000",
+                    "value": "0x5ac00000",
+                    "encodings": [
+                        "CLZ",
+                        "RBIT_64"
+                    ]
+                },
+                {
+                    "name": "signed_long_multiply",
+                    "mask": "0xffe00000",
+                    "value": "0x9b200000",
+                    "encodings": [
+                        "SMADDL"
                     ]
                 }
             ]
@@ -23275,6 +24619,21 @@
                         "UADDW2_8_16",
                         "UADDW2_16_32",
                         "UADDW2_32_64"
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "reserved",
+            "mask": "0x1e000000",
+            "value": "0x00000000",
+            "children": [
+                {
+                    "name": "permanently_undefined",
+                    "mask": "0xffff0000",
+                    "value": "0x00000000",
+                    "encodings": [
+                        "UDF"
                     ]
                 }
             ]

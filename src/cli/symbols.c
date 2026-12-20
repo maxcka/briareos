@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "base/internal/text.h"
 #include "cli/internal/address.h"
 #include "cli/internal/interrupt.h"
 #include "cli/internal/symbols.h"
@@ -93,9 +94,12 @@ int cli_fprint_symbols(FILE *out, loader_t *ldr,
             type_name = "object";
         if (count == 0)
             fprintf(out, "%-18s %-8s %10s  %s\n", "Address", "Type", "Size", "Name");
-        fprintf(out, "0x%016" PRIx64 " %-8s %10" PRIu64 "  %s\n",
+        fprintf(out, "0x%016" PRIx64 " %-8s %10" PRIu64 "  ",
                 (uint64_t)symbol->elf.st_value, type_name,
-                (uint64_t)symbol->elf.st_size, symbol->name);
+                (uint64_t)symbol->elf.st_size);
+        if (text_fprint_escaped(out, symbol->name, err) != SUCCESS)
+            return FAILURE;
+        fputc('\n', out);
         count++;
         if (ferror(out)) {
             errno_set(err, ERR_IO, "failed to print symbol listing");
@@ -103,7 +107,9 @@ int cli_fprint_symbols(FILE *out, loader_t *ldr,
         }
     }
     if (count == 0) {
-        if (options->prefix == NULL && options->type == -1 && options->limit == SIZE_MAX)
+        if (ldr->format == LOADER_IMAGE_RAW)
+            fputs("Raw image has no symbol table. Use numeric addresses.\n", out);
+        else if (options->prefix == NULL && options->type == -1 && options->limit == SIZE_MAX)
             fputs("No symbol names are available for read/decode.\n", out);
         else
             fputs("No matching symbol names.\n", out);

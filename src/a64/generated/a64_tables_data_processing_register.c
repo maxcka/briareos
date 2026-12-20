@@ -2284,6 +2284,10 @@ static const a64_operand_desc_t a64_generated_operands_csel[] = {
 #define CSINC_ENCODING_MASK UINT32_C(0x7fe00c00)
 #define CSINC_ENCODING_VALUE UINT32_C(0x1a800400)
 
+/* Bits 31..0: x1011010100xxxxxxxxx00xxxxxxxxxx (x = not fixed by this mask). */
+#define CSINV_ENCODING_MASK UINT32_C(0x7fe00c00)
+#define CSINV_ENCODING_VALUE UINT32_C(0x5a800000)
+
 static const a64_decode_desc_t a64_generated_descriptors_conditional_select[] = {
     /*
      * CSEL
@@ -2372,6 +2376,23 @@ static const a64_decode_desc_t a64_generated_descriptors_conditional_select[] = 
         .value = CSINC_ENCODING_VALUE,
         .opcode = A64_OPCODE_CSINC,
         .encoding = A64_ENCODING_CSINC,
+        .operand_descs = a64_generated_operands_csel,
+        .operand_count = 4,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * CSINV
+     * Word: 31=sf | 30:21=1011010100 | 20:16=op2 | 15:12=op3 | 11:10=00 | 9:5=op1 | 4:0=op0
+     * Example: csinv w0, wzr, wzr, ls
+     * Example: csinv x0, x0, xzr, eq
+     * Example: csinv xzr, x30, x1, nv
+     */
+    {
+        .mask = CSINV_ENCODING_MASK,
+        .value = CSINV_ENCODING_VALUE,
+        .opcode = A64_OPCODE_CSINV,
+        .encoding = A64_ENCODING_CSINV,
         .operand_descs = a64_generated_operands_csel,
         .operand_count = 4,
         .attributes = A64_ATTR_NONE,
@@ -2703,9 +2724,9 @@ static const a64_decode_desc_t a64_generated_descriptors_unsigned_multiply[] = {
     },
 };
 
-/* Bits 31..0: xxx11010110xxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
-#define INTEGER_DIVISION_NODE_MASK UINT32_C(0x1fe00000)
-#define INTEGER_DIVISION_NODE_VALUE UINT32_C(0x1ac00000)
+/* Bits 31..0: x0x11010110xxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define TWO_SOURCE_NODE_MASK UINT32_C(0x5fe00000)
+#define TWO_SOURCE_NODE_VALUE UINT32_C(0x1ac00000)
 
 /* Extraction recipes, shared by equivalent encodings. */
 #define SDIV_OP0_LSB 0
@@ -2768,7 +2789,15 @@ static const a64_operand_desc_t a64_generated_operands_sdiv[] = {
 #define UDIV_ENCODING_MASK UINT32_C(0x7fe0fc00)
 #define UDIV_ENCODING_VALUE UINT32_C(0x1ac00800)
 
-static const a64_decode_desc_t a64_generated_descriptors_integer_division[] = {
+/* Bits 31..0: x0011010110xxxxx001000xxxxxxxxxx (x = not fixed by this mask). */
+#define LSLV_ENCODING_MASK UINT32_C(0x7fe0fc00)
+#define LSLV_ENCODING_VALUE UINT32_C(0x1ac02000)
+
+/* Bits 31..0: 10011010110xxxxx001001xxxxxxxxxx (x = not fixed by this mask). */
+#define LSRV_64_ENCODING_MASK UINT32_C(0xffe0fc00)
+#define LSRV_64_ENCODING_VALUE UINT32_C(0x9ac02400)
+
+static const a64_decode_desc_t a64_generated_descriptors_two_source[] = {
     /*
      * SDIV
      * Word: 31=sf | 30:21=0011010110 | 20:16=op2 | 15:10=000011 | 9:5=op1 | 4:0=op0
@@ -2829,6 +2858,479 @@ static const a64_decode_desc_t a64_generated_descriptors_integer_division[] = {
         .attributes = A64_ATTR_NONE,
         .hook = NULL,
     },
+    /*
+     * LSLV
+     * Word: 31=sf | 30:21=0011010110 | 20:16=op2 | 15:10=001000 | 9:5=op1 | 4:0=op0
+     * Example: lslv w9, w4, w5
+     * Example: lslv x2, x2, x3
+     * Example: lslv wzr, wzr, w30
+     * Example: lslv x5, xzr, xzr
+     */
+    {
+        .mask = LSLV_ENCODING_MASK,
+        .value = LSLV_ENCODING_VALUE,
+        .opcode = A64_OPCODE_LSLV,
+        .encoding = A64_ENCODING_LSLV,
+        .operand_descs = a64_generated_operands_sdiv,
+        .operand_count = 3,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * LSRV_64
+     * Word: 31:21=10011010110 | 20:16=op2 | 15:10=001001 | 9:5=op1 | 4:0=op0
+     * Example: lsrv x0, x4, x5
+     * Example: lsrv xzr, x30, xzr
+     * Example: lsrv x30, x30, x30
+     */
+    {
+        .mask = LSRV_64_ENCODING_MASK,
+        .value = LSRV_64_ENCODING_VALUE,
+        .opcode = A64_OPCODE_LSRV,
+        .encoding = A64_ENCODING_LSRV_64,
+        .operand_descs = a64_generated_operands_umulh,
+        .operand_count = 3,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: xxx11010010xxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define CONDITIONAL_COMPARE_NODE_MASK UINT32_C(0x1fe00000)
+#define CONDITIONAL_COMPARE_NODE_VALUE UINT32_C(0x1a400000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define CCMP_REGISTER_OP0_LSB 5
+#define CCMP_REGISTER_OP0_WIDTH 5
+#define CCMP_REGISTER_OP1_LSB 16
+#define CCMP_REGISTER_OP1_WIDTH 5
+#define CCMP_REGISTER_OP2_LSB 0
+#define CCMP_REGISTER_OP2_WIDTH 4
+#define CCMP_REGISTER_OP2_SHIFT_MASK UINT32_C(0x00000000)
+#define CCMP_REGISTER_OP3_LSB 12
+#define CCMP_REGISTER_OP3_WIDTH 4
+
+static const a64_operand_desc_t a64_generated_operands_ccmp_register[] = {
+    /*
+     * Operand 0: read register, bits 9:5.
+     * Register width: sf; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = CCMP_REGISTER_OP0_LSB,
+            .width = CCMP_REGISTER_OP0_WIDTH,
+            .width_rule = A64_WIDTH_FROM_SF,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read register, bits 20:16.
+     * Register width: sf; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = CCMP_REGISTER_OP1_LSB,
+            .width = CCMP_REGISTER_OP1_WIDTH,
+            .width_rule = A64_WIDTH_FROM_SF,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 2: read immediate, bits 3:0.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = CCMP_REGISTER_OP2_LSB,
+            .width = CCMP_REGISTER_OP2_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = CCMP_REGISTER_OP2_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 3: read condition, bits 15:12.
+     * Retain the condition value; the formatter selects its spelling.
+     */
+    {
+        .kind = A64_OPERAND_CONDITION,
+        .access = A64_ACCESS_READ,
+        .data.condition = {
+            .lsb = CCMP_REGISTER_OP3_LSB,
+            .width = CCMP_REGISTER_OP3_WIDTH,
+        },
+    },
+};
+
+/* Bits 31..0: x1111010010xxxxxxxxx00xxxxx0xxxx (x = not fixed by this mask). */
+#define CCMP_REGISTER_ENCODING_MASK UINT32_C(0x7fe00c10)
+#define CCMP_REGISTER_ENCODING_VALUE UINT32_C(0x7a400000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define CCMP_IMMEDIATE_64_OP0_LSB 5
+#define CCMP_IMMEDIATE_64_OP0_WIDTH 5
+#define CCMP_IMMEDIATE_64_OP1_LSB 16
+#define CCMP_IMMEDIATE_64_OP1_WIDTH 5
+#define CCMP_IMMEDIATE_64_OP1_SHIFT_MASK UINT32_C(0x00000000)
+#define CCMP_IMMEDIATE_64_OP2_LSB 0
+#define CCMP_IMMEDIATE_64_OP2_WIDTH 4
+#define CCMP_IMMEDIATE_64_OP2_SHIFT_MASK UINT32_C(0x00000000)
+#define CCMP_IMMEDIATE_64_OP3_LSB 12
+#define CCMP_IMMEDIATE_64_OP3_WIDTH 4
+
+static const a64_operand_desc_t a64_generated_operands_ccmp_immediate_64[] = {
+    /*
+     * Operand 0: read register, bits 9:5.
+     * Register width: 64; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = CCMP_IMMEDIATE_64_OP0_LSB,
+            .width = CCMP_IMMEDIATE_64_OP0_WIDTH,
+            .width_rule = A64_WIDTH_64,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read immediate, bits 20:16.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = CCMP_IMMEDIATE_64_OP1_LSB,
+            .width = CCMP_IMMEDIATE_64_OP1_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = CCMP_IMMEDIATE_64_OP1_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 2: read immediate, bits 3:0.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = CCMP_IMMEDIATE_64_OP2_LSB,
+            .width = CCMP_IMMEDIATE_64_OP2_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = CCMP_IMMEDIATE_64_OP2_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 3: read condition, bits 15:12.
+     * Retain the condition value; the formatter selects its spelling.
+     */
+    {
+        .kind = A64_OPERAND_CONDITION,
+        .access = A64_ACCESS_READ,
+        .data.condition = {
+            .lsb = CCMP_IMMEDIATE_64_OP3_LSB,
+            .width = CCMP_IMMEDIATE_64_OP3_WIDTH,
+        },
+    },
+};
+
+/* Bits 31..0: 11111010010xxxxxxxxx10xxxxx0xxxx (x = not fixed by this mask). */
+#define CCMP_IMMEDIATE_64_ENCODING_MASK UINT32_C(0xffe00c10)
+#define CCMP_IMMEDIATE_64_ENCODING_VALUE UINT32_C(0xfa400800)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define CCMN_IMMEDIATE_32_OP0_LSB 5
+#define CCMN_IMMEDIATE_32_OP0_WIDTH 5
+#define CCMN_IMMEDIATE_32_OP1_LSB 16
+#define CCMN_IMMEDIATE_32_OP1_WIDTH 5
+#define CCMN_IMMEDIATE_32_OP1_SHIFT_MASK UINT32_C(0x00000000)
+#define CCMN_IMMEDIATE_32_OP2_LSB 0
+#define CCMN_IMMEDIATE_32_OP2_WIDTH 4
+#define CCMN_IMMEDIATE_32_OP2_SHIFT_MASK UINT32_C(0x00000000)
+#define CCMN_IMMEDIATE_32_OP3_LSB 12
+#define CCMN_IMMEDIATE_32_OP3_WIDTH 4
+
+static const a64_operand_desc_t a64_generated_operands_ccmn_immediate_32[] = {
+    /*
+     * Operand 0: read register, bits 9:5.
+     * Register width: 32; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = CCMN_IMMEDIATE_32_OP0_LSB,
+            .width = CCMN_IMMEDIATE_32_OP0_WIDTH,
+            .width_rule = A64_WIDTH_32,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read immediate, bits 20:16.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = CCMN_IMMEDIATE_32_OP1_LSB,
+            .width = CCMN_IMMEDIATE_32_OP1_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = CCMN_IMMEDIATE_32_OP1_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 2: read immediate, bits 3:0.
+     * Fixed left shift: 0; extra shift when the selector is set: 0.
+     */
+    {
+        .kind = A64_OPERAND_IMMEDIATE,
+        .access = A64_ACCESS_READ,
+        .data.immediate = {
+            .lsb = CCMN_IMMEDIATE_32_OP2_LSB,
+            .width = CCMN_IMMEDIATE_32_OP2_WIDTH,
+            .sign_extend = false,
+            .left_shift = 0,
+            .conditional_shift_mask = CCMN_IMMEDIATE_32_OP2_SHIFT_MASK,
+            .conditional_left_shift = 0,
+        },
+    },
+    /*
+     * Operand 3: read condition, bits 15:12.
+     * Retain the condition value; the formatter selects its spelling.
+     */
+    {
+        .kind = A64_OPERAND_CONDITION,
+        .access = A64_ACCESS_READ,
+        .data.condition = {
+            .lsb = CCMN_IMMEDIATE_32_OP3_LSB,
+            .width = CCMN_IMMEDIATE_32_OP3_WIDTH,
+        },
+    },
+};
+
+/* Bits 31..0: 00111010010xxxxxxxxx10xxxxx0xxxx (x = not fixed by this mask). */
+#define CCMN_IMMEDIATE_32_ENCODING_MASK UINT32_C(0xffe00c10)
+#define CCMN_IMMEDIATE_32_ENCODING_VALUE UINT32_C(0x3a400800)
+
+static const a64_decode_desc_t a64_generated_descriptors_conditional_compare[] = {
+    /*
+     * CCMP_REGISTER
+     * Word: 31=sf | 30:21=1111010010 | 20:16=op1 | 15:12=op3 | 11:10=00 | 9:5=op0 | 4=0 | 3:0=op2
+     * Example: ccmp w20, w0, #0x0, ne
+     * Example: ccmp x0, x1, #0x2, cs
+     * Example: ccmp wzr, wzr, #0xf, nv
+     * Example: ccmp xzr, x30, #0x7, al
+     */
+    {
+        .mask = CCMP_REGISTER_ENCODING_MASK,
+        .value = CCMP_REGISTER_ENCODING_VALUE,
+        .opcode = A64_OPCODE_CCMP,
+        .encoding = A64_ENCODING_CCMP_REGISTER,
+        .operand_descs = a64_generated_operands_ccmp_register,
+        .operand_count = 4,
+        .attributes = A64_ATTR_SETS_FLAGS,
+        .hook = NULL,
+    },
+    /*
+     * CCMP_IMMEDIATE_64
+     * Word: 31:21=11111010010 | 20:16=op1 | 15:12=op3 | 11:10=10 | 9:5=op0 | 4=0 | 3:0=op2
+     * Example: ccmp x0, #0x2, #0x0, ne
+     * Example: ccmp xzr, #0x1f, #0xf, nv
+     * Example: ccmp x30, #0x0, #0x1, al
+     */
+    {
+        .mask = CCMP_IMMEDIATE_64_ENCODING_MASK,
+        .value = CCMP_IMMEDIATE_64_ENCODING_VALUE,
+        .opcode = A64_OPCODE_CCMP,
+        .encoding = A64_ENCODING_CCMP_IMMEDIATE_64,
+        .operand_descs = a64_generated_operands_ccmp_immediate_64,
+        .operand_count = 4,
+        .attributes = A64_ATTR_SETS_FLAGS,
+        .hook = NULL,
+    },
+    /*
+     * CCMN_IMMEDIATE_32
+     * Word: 31:21=00111010010 | 20:16=op1 | 15:12=op3 | 11:10=10 | 9:5=op0 | 4=0 | 3:0=op2
+     * Example: ccmn w0, #0x6, #0x4, ne
+     * Example: ccmn wzr, #0x1f, #0xf, nv
+     * Example: ccmn w30, #0x0, #0x1, al
+     */
+    {
+        .mask = CCMN_IMMEDIATE_32_ENCODING_MASK,
+        .value = CCMN_IMMEDIATE_32_ENCODING_VALUE,
+        .opcode = A64_OPCODE_CCMN,
+        .encoding = A64_ENCODING_CCMN_IMMEDIATE_32,
+        .operand_descs = a64_generated_operands_ccmn_immediate_32,
+        .operand_count = 4,
+        .attributes = A64_ATTR_SETS_FLAGS,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: x1x11010110xxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define ONE_SOURCE_NODE_MASK UINT32_C(0x5fe00000)
+#define ONE_SOURCE_NODE_VALUE UINT32_C(0x5ac00000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define CLZ_OP0_LSB 0
+#define CLZ_OP0_WIDTH 5
+#define CLZ_OP1_LSB 5
+#define CLZ_OP1_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_clz[] = {
+    /*
+     * Operand 0: write register, bits 4:0.
+     * Register width: sf; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_WRITE,
+        .data.reg = {
+            .lsb = CLZ_OP0_LSB,
+            .width = CLZ_OP0_WIDTH,
+            .width_rule = A64_WIDTH_FROM_SF,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read register, bits 9:5.
+     * Register width: sf; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = CLZ_OP1_LSB,
+            .width = CLZ_OP1_WIDTH,
+            .width_rule = A64_WIDTH_FROM_SF,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+};
+
+/* Bits 31..0: x101101011000000000100xxxxxxxxxx (x = not fixed by this mask). */
+#define CLZ_ENCODING_MASK UINT32_C(0x7ffffc00)
+#define CLZ_ENCODING_VALUE UINT32_C(0x5ac01000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define RBIT_64_OP0_LSB 0
+#define RBIT_64_OP0_WIDTH 5
+#define RBIT_64_OP1_LSB 5
+#define RBIT_64_OP1_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_rbit_64[] = {
+    /*
+     * Operand 0: write register, bits 4:0.
+     * Register width: 64; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_WRITE,
+        .data.reg = {
+            .lsb = RBIT_64_OP0_LSB,
+            .width = RBIT_64_OP0_WIDTH,
+            .width_rule = A64_WIDTH_64,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read register, bits 9:5.
+     * Register width: 64; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = RBIT_64_OP1_LSB,
+            .width = RBIT_64_OP1_WIDTH,
+            .width_rule = A64_WIDTH_64,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+};
+
+/* Bits 31..0: 1101101011000000000000xxxxxxxxxx (x = not fixed by this mask). */
+#define RBIT_64_ENCODING_MASK UINT32_C(0xfffffc00)
+#define RBIT_64_ENCODING_VALUE UINT32_C(0xdac00000)
+
+static const a64_decode_desc_t a64_generated_descriptors_one_source[] = {
+    /*
+     * CLZ
+     * Word: 31=sf | 30:10=101101011000000000100 | 9:5=op1 | 4:0=op0
+     * Example: clz w5, w4
+     * Example: clz x2, x2
+     * Example: clz wzr, wzr
+     * Example: clz x30, xzr
+     */
+    {
+        .mask = CLZ_ENCODING_MASK,
+        .value = CLZ_ENCODING_VALUE,
+        .opcode = A64_OPCODE_CLZ,
+        .encoding = A64_ENCODING_CLZ,
+        .operand_descs = a64_generated_operands_clz,
+        .operand_count = 2,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+    /*
+     * RBIT_64
+     * Word: 31:10=1101101011000000000000 | 9:5=op1 | 4:0=op0
+     * Example: rbit x2, x2
+     * Example: rbit xzr, xzr
+     */
+    {
+        .mask = RBIT_64_ENCODING_MASK,
+        .value = RBIT_64_ENCODING_VALUE,
+        .opcode = A64_OPCODE_RBIT,
+        .encoding = A64_ENCODING_RBIT_64,
+        .operand_descs = a64_generated_operands_rbit_64,
+        .operand_count = 2,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
+};
+
+/* Bits 31..0: 10011011001xxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define SIGNED_LONG_MULTIPLY_NODE_MASK UINT32_C(0xffe00000)
+#define SIGNED_LONG_MULTIPLY_NODE_VALUE UINT32_C(0x9b200000)
+
+/* Bits 31..0: 10011011001xxxxx0xxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define SMADDL_ENCODING_MASK UINT32_C(0xffe08000)
+#define SMADDL_ENCODING_VALUE UINT32_C(0x9b200000)
+
+static const a64_decode_desc_t a64_generated_descriptors_signed_long_multiply[] = {
+    /*
+     * SMADDL
+     * Word: 31:21=10011011001 | 20:16=op2 | 15=0 | 14:10=op3 | 9:5=op1 | 4:0=op0
+     * Example: smaddl x24, w24, w1, x2
+     * Example: smaddl x30, w1, w2, xzr
+     * Example: smaddl xzr, wzr, wzr, x30
+     */
+    {
+        .mask = SMADDL_ENCODING_MASK,
+        .value = SMADDL_ENCODING_VALUE,
+        .opcode = A64_OPCODE_SMADDL,
+        .encoding = A64_ENCODING_SMADDL,
+        .operand_descs = a64_generated_operands_umaddl,
+        .operand_count = 4,
+        .attributes = A64_ATTR_NONE,
+        .hook = NULL,
+    },
 };
 
 const a64_decode_node_t a64_generated_nodes_data_processing_register[] = {
@@ -2877,7 +3379,7 @@ const a64_decode_node_t a64_generated_nodes_data_processing_register[] = {
         .kind = A64_DECODE_NODE_LEAF,
         .data.leaf = {
             .descriptors = a64_generated_descriptors_conditional_select,
-            .descriptor_count = 2,
+            .descriptor_count = 3,
         },
     },
     /*
@@ -2905,15 +3407,51 @@ const a64_decode_node_t a64_generated_nodes_data_processing_register[] = {
         },
     },
     /*
-     * integer_division
+     * two_source
      */
     {
-        .mask = INTEGER_DIVISION_NODE_MASK,
-        .value = INTEGER_DIVISION_NODE_VALUE,
+        .mask = TWO_SOURCE_NODE_MASK,
+        .value = TWO_SOURCE_NODE_VALUE,
         .kind = A64_DECODE_NODE_LEAF,
         .data.leaf = {
-            .descriptors = a64_generated_descriptors_integer_division,
+            .descriptors = a64_generated_descriptors_two_source,
+            .descriptor_count = 4,
+        },
+    },
+    /*
+     * conditional_compare
+     */
+    {
+        .mask = CONDITIONAL_COMPARE_NODE_MASK,
+        .value = CONDITIONAL_COMPARE_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_conditional_compare,
+            .descriptor_count = 3,
+        },
+    },
+    /*
+     * one_source
+     */
+    {
+        .mask = ONE_SOURCE_NODE_MASK,
+        .value = ONE_SOURCE_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_one_source,
             .descriptor_count = 2,
+        },
+    },
+    /*
+     * signed_long_multiply
+     */
+    {
+        .mask = SIGNED_LONG_MULTIPLY_NODE_MASK,
+        .value = SIGNED_LONG_MULTIPLY_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_signed_long_multiply,
+            .descriptor_count = 1,
         },
     },
 };

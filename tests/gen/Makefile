@@ -11,12 +11,20 @@ PROG = 	$(DATA_VALID)/sample1.elf \
 		$(DATA_VALID)/decode_sample.elf \
 		$(DATA_VALID)/disassemble_sample.elf \
 		$(DATA_VALID)/disassemble_stripped.elf \
+		$(DATA_VALID)/cfg_sample.elf \
+		$(DATA_VALID)/cfg_stripped.elf \
+		$(DATA_VALID)/raw_sample.elf \
+		$(DATA_VALID)/raw_sample.bin \
+		$(DATA_VALID)/dynamic_provider.so \
+		$(DATA_VALID)/dynamic_pie.elf \
+		$(DATA_VALID)/dynamic_shared.elf \
+		$(DATA_VALID)/dynamic_gnu_imports.elf \
 		$(DATA_INVALID)/bad_magic.elf
 
 
-.PHONY: all symbols disassemble reads loader clean
+.PHONY: all symbols disassemble reads loader dynamic clean
 
-all: $(PROG) symbols disassemble reads loader
+all: $(PROG) symbols disassemble reads loader dynamic
 
 symbols: $(SCRIPTS)/make_symbol_fixtures.py
 	python3 -B $<
@@ -29,6 +37,10 @@ reads: $(SCRIPTS)/make_read_fixtures.py $(SCRIPTS)/make_symbol_fixtures.py
 
 loader: $(SCRIPTS)/make_loader_fixtures.py $(SCRIPTS)/make_symbol_fixtures.py
 	python3 -B $(SCRIPTS)/make_loader_fixtures.py
+
+dynamic: $(SCRIPTS)/make_dynamic_fixtures.py $(DATA_VALID)/dynamic_pie.elf \
+		$(DATA_VALID)/dynamic_shared.elf $(DATA_VALID)/dynamic_gnu_imports.elf | $(DATA_INVALID)
+	python3 -B $<
 
 $(DATA_VALID)/sample1.elf: $(SRC)
 	$(CC) $(CFLAGS) -o $@ $^
@@ -43,6 +55,32 @@ $(DATA_VALID)/disassemble_sample.elf: disassemble_sample.S
 
 $(DATA_VALID)/disassemble_stripped.elf: $(DATA_VALID)/disassemble_sample.elf
 	aarch64-linux-gnu-strip --strip-all -o $@ $<
+
+$(DATA_VALID)/cfg_sample.elf: cfg_sample.S
+	$(CC) -nostdlib -static -no-pie -Wl,-Ttext=0x1000 \
+		-Wl,-e,main -o $@ $<
+
+$(DATA_VALID)/cfg_stripped.elf: $(DATA_VALID)/cfg_sample.elf
+	aarch64-linux-gnu-strip --strip-all -o $@ $<
+
+$(DATA_VALID)/raw_sample.elf: raw_sample.S
+	$(CC) -nostdlib -static -no-pie -Wl,-Ttext=0x1000 \
+		-Wl,-e,_start -o $@ $<
+
+$(DATA_VALID)/raw_sample.bin: $(DATA_VALID)/raw_sample.elf
+	aarch64-linux-gnu-objcopy -O binary -j .text $< $@
+
+$(DATA_VALID)/dynamic_provider.so: dynamic_provider.S
+	$(CC) -nostdlib -shared -o $@ $<
+
+$(DATA_VALID)/dynamic_pie.elf: dynamic_client.S $(DATA_VALID)/dynamic_provider.so
+	$(CC) -nostdlib -pie -Wl,-e,client_entry,--export-dynamic,--hash-style=sysv -o $@ $^
+
+$(DATA_VALID)/dynamic_shared.elf: dynamic_client.S $(DATA_VALID)/dynamic_provider.so
+	$(CC) -nostdlib -shared -Wl,--hash-style=gnu -o $@ $^
+
+$(DATA_VALID)/dynamic_gnu_imports.elf: dynamic_client.S $(DATA_VALID)/dynamic_provider.so
+	$(CC) -nostdlib -pie -Wl,-e,client_entry,--hash-style=gnu -o $@ $^
 
 $(DATA_INVALID)/bad_magic.elf: $(DATA_VALID)/sample1.elf $(SCRIPTS)/make_bad_magic.sh
 	# take first prereq and target as args
@@ -63,3 +101,4 @@ clean:
 	rm -f $(DATA_VALID)/disassemble_*.elf
 	rm -f $(DATA_VALID)/reads_*.elf $(DATA_INVALID)/reads_*.elf
 	rm -f $(DATA_VALID)/loader_*.elf $(DATA_INVALID)/loader_*.elf
+	rm -f $(DATA_VALID)/dynamic_*.elf $(DATA_INVALID)/dynamic_*.elf

@@ -230,3 +230,46 @@ int a64_validate_stp(uint32_t word, a64_insn_t *insn, err_t *err) {
     }
     return SUCCESS;
 }
+
+/**
+ * Drop acquire ordering when LDAXR discards the load into WZR.
+ *
+ * The access still sets the exclusive monitor. The register recipe has
+ * already resolved Rt=31 to the zero register.
+ *
+ * @param word Raw instruction word, unused.
+ * @param insn Decoded LDAXR whose attributes may be updated.
+ * @param err Optional error output, unused.
+ * @return SUCCESS with the final attributes.
+ */
+int a64_complete_ldaxr(uint32_t word, a64_insn_t *insn, err_t *err) {
+    (void)word;
+    (void)err;
+    if (insn->operands[0].value.reg.kind == A64_REG_ZERO)
+        insn->attributes &= ~A64_ATTR_ACQUIRE;
+    return SUCCESS;
+}
+
+/**
+ * Reject an STXR status register that aliases the source or ordinary base.
+ *
+ * Arm constrains Rs==Rt even when both are WZR. Rs==Rn is constrained for
+ * an ordinary GPR base, while SP and WZR are distinct registers.
+ *
+ * @param word Raw instruction word, unused.
+ * @param insn Decoded STXR with its operands in assembly order.
+ * @param err Optional error output for a constrained overlap.
+ * @return SUCCESS or FAILURE with ERR_A64_UNPREDICTABLE.
+ */
+int a64_validate_stxr(uint32_t word, a64_insn_t *insn, err_t *err) {
+    (void)word;
+    const a64_reg_t *status = &insn->operands[0].value.reg;
+    const a64_reg_t *source = &insn->operands[1].value.reg;
+    const a64_reg_t *base = &insn->operands[2].value.memory.base;
+    if (status->number == source->number ||
+        (base->kind == A64_REG_GENERAL && status->number == base->number)) {
+        err_set(err, ERR_A64_UNPREDICTABLE, "STXR status register overlaps the source or base");
+        return FAILURE;
+    }
+    return SUCCESS;
+}

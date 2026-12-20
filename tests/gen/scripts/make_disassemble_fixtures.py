@@ -42,6 +42,7 @@ def main():
     write_fixture('gap', [(0x2000, RET, 4, 5), (0x2008, ADD, 4, 5)])
     write_fixture('partial', [(0x2000, RET + ADD[:2], 6, 5)])
     write_fixture('bss', [(0x2000, RET, 8, 4)])
+    write_fixture('exec_bss', [(0x2000, RET, 8, 5)])
     # The loader's non-overflowing segment ends at UINT64_MAX (exclusive).
     # The second aligned word has only three mapped bytes available.
     write_fixture('high', [((1 << 64) - 8, RET + ADD[:3], 7, 5)])

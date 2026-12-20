@@ -14,7 +14,8 @@ typedef struct {
 
 static const select_variant_t variants[] = {
     {0x1a800000, A64_OPCODE_CSEL, A64_ENCODING_CSEL},
-    {0x1a800400, A64_OPCODE_CSINC, A64_ENCODING_CSINC}
+    {0x1a800400, A64_OPCODE_CSINC, A64_ENCODING_CSINC},
+    {0x5a800000, A64_OPCODE_CSINV, A64_ENCODING_CSINV}
 };
 
 /**
@@ -107,7 +108,7 @@ static void test_format_and_neighbors(void) {
     assert(a64_fprint_insn(out, &instruction, &error) == FAILURE);
     assert(error.code == ERR_BAD_INPUT);
     assert(fclose(out) == 0);
-    const uint32_t words[] = {0x5a800000, 0x5a800400, 0x3a800000, 0x1a800800};
+    const uint32_t words[] = {0x5a800400, 0x3a800000, 0x1a800800};
     a64_insn_t snapshot;
     memset(&instruction, 0xa5, sizeof(instruction));
     memcpy(&snapshot, &instruction, sizeof(snapshot));
@@ -121,6 +122,61 @@ static void test_format_and_neighbors(void) {
     }
 }
 
+/** Check compare source roles, condition, and all NZCV fallback and RHS values. */
+static void test_conditional_compare(void) {
+    const struct {
+        uint32_t base;
+        a64_opcode_t opcode;
+        a64_encoding_t encoding;
+        uint8_t width;
+        bool immediate;
+    } cases[] = {
+        {0x7a400000, A64_OPCODE_CCMP, A64_ENCODING_CCMP_REGISTER, 32, false},
+        {0xfa400000, A64_OPCODE_CCMP, A64_ENCODING_CCMP_REGISTER, 64, false},
+        {0xfa400800, A64_OPCODE_CCMP, A64_ENCODING_CCMP_IMMEDIATE_64, 64, true},
+        {0x3a400800, A64_OPCODE_CCMN, A64_ENCODING_CCMN_IMMEDIATE_32, 32, true}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (uint32_t condition = 0; condition < 16; condition++) {
+            for (uint32_t nzcv = 0; nzcv < 16; nzcv++) {
+                for (uint32_t rhs = 0; rhs < 32; rhs++) {
+                    uint32_t word = cases[i].base | (rhs << 16) | (condition << 12) | (31U << 5) | nzcv;
+                    a64_insn_t insn;
+                    assert(a64_decode(word, 0x4000, &insn, NULL) == SUCCESS);
+                    assert(insn.opcode == cases[i].opcode && insn.encoding == cases[i].encoding);
+                    assert(insn.attributes == A64_ATTR_SETS_FLAGS && insn.operand_count == 4);
+                    const a64_operand_t *op = insn.operands;
+                    for (size_t j = 0; j < insn.operand_count; j++)
+                        assert(op[j].access == A64_ACCESS_READ);
+                    assert(op[0].kind == A64_OPERAND_REGISTER);
+                    assert(op[0].value.reg.number == 31 && op[0].value.reg.kind == A64_REG_ZERO);
+                    assert(op[0].value.reg.width == cases[i].width);
+                    if (cases[i].immediate) {
+                        assert(op[1].kind == A64_OPERAND_IMMEDIATE && op[1].value.imm == rhs);
+                    } else {
+                        assert(op[1].kind == A64_OPERAND_REGISTER && op[1].value.reg.number == rhs);
+                        assert(op[1].value.reg.width == cases[i].width);
+                        assert(op[1].value.reg.kind == (rhs == 31 ? A64_REG_ZERO : A64_REG_GENERAL));
+                    }
+                    assert(op[2].kind == A64_OPERAND_IMMEDIATE && op[2].value.imm == nzcv);
+                    assert(op[3].kind == A64_OPERAND_CONDITION && op[3].value.condition == (a64_condition_t)condition);
+                }
+            }
+        }
+    }
+    /* Bit 4 and bit 10 are fixed. Other width/form pairs are outside this slice. */
+    const uint32_t unsupported[] = {0x7a400010, 0xfa400c00, 0x7a400800, 0xba400800, 0x3a400000};
+    a64_insn_t insn;
+    unsigned char snapshot[sizeof(insn)];
+    memset(&insn, 0xa5, sizeof(insn));
+    memcpy(snapshot, &insn, sizeof(snapshot));
+    for (size_t i = 0; i < sizeof(unsupported) / sizeof(unsupported[0]); i++) {
+        err_t err = {0};
+        assert(a64_decode(unsupported[i], 0, &insn, &err) == FAILURE);
+        assert(err.code == ERR_UNSUPP && memcmp(&insn, snapshot, sizeof(insn)) == 0);
+    }
+}
+
 /**
  * Verify selects as structured register/condition operations without execution.
  *
@@ -129,6 +185,7 @@ static void test_format_and_neighbors(void) {
 int main(void) {
     test_fields();
     test_format_and_neighbors();
-    puts("A64 conditional-select tests: PASSED");
+    test_conditional_compare();
+    puts("A64 conditional compare and select tests: PASSED");
     return 0;
 }

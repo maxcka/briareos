@@ -49,4 +49,13 @@ short_main:
     ret
 .size short_main, .-short_main
     .word 0x6c6c6548, 0x00020001
+
+/* Whole-ELF disassembly must visit both executable sections and skip .rodata. */
+.section .extra_text,"ax",%progbits
+.p2align 2
+    movz x7, #0x123
+    ret
+.section .rodata,"a",%progbits
+.p2align 2
+    .word 0xd503201f /* NOP in a data section. */
 .section .note.GNU-stack,"",%progbits

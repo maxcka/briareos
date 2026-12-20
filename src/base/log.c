@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "base/internal/text.h"
 #include "base/log.h"
 
 static FILE *log_stream;
@@ -78,9 +79,14 @@ static void log_vwrite(log_level_t level, const char *component,
     if (!log_stream)
         log_init();
 
-    fprintf(log_stream, "[%-5s] %s: %s:%d: ",
-            log_level_str(level), component, file, line);
-    vfprintf(log_stream, fmt, args);
+    fprintf(log_stream, "[%-5s] ", log_level_str(level));
+    text_fprint_escaped(log_stream, component != NULL ? component : "(unknown)", NULL);
+    fputs(": ", log_stream);
+    text_fprint_escaped(log_stream, file != NULL ? file : "(unknown)", NULL);
+    fprintf(log_stream, ":%d: ", line);
+    // Escape after formatting so every path, symbol, and error argument is data.
+    if (text_vfprint_escaped(log_stream, fmt, args, NULL) != SUCCESS && !ferror(log_stream))
+        fputs("[log message unavailable]", log_stream);
     fputc('\n', log_stream);
     fflush(log_stream);
 }

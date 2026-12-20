@@ -31,7 +31,11 @@ typedef enum {
     A64_OPERAND_BITMASK_IMMEDIATE,
     A64_OPERAND_EXTENDED_REGISTER,
     A64_OPERAND_SIMD_REGISTER,
-    A64_OPERAND_SIMD_MODIFIED_IMMEDIATE
+    A64_OPERAND_SIMD_MODIFIED_IMMEDIATE,
+    A64_OPERAND_SYSTEM_REGISTER,
+    A64_OPERAND_PSTATE_FIELD,
+    /* Encoded Cn or Cm selector in a system operation. */
+    A64_OPERAND_CONTROL_REGISTER
 } a64_operand_kind_t;
 
 typedef enum {
@@ -52,6 +56,60 @@ typedef struct {
     uint8_t width;
     a64_reg_kind_t kind;
 } a64_reg_t;
+
+/* Encoded system-register identity. op0 is 2 or 3 for MRS and register MSR. */
+typedef struct {
+    uint8_t op0;
+    uint8_t op1;
+    uint8_t crn;
+    uint8_t crm;
+    uint8_t op2;
+} a64_system_register_t;
+
+/**
+ * Resolve an architectural name or generic spelling such as s3_6_c12_c0_0.
+ *
+ * @param text Borrowed, case-insensitive ASCII name or complete selector.
+ * @param out Caller-owned selector, preserved if lookup fails.
+ * @return True for a known name or a valid five-field selector.
+ */
+bool a64_parse_system_register(const char *text, a64_system_register_t *out);
+
+/**
+ * Look up the assembly name of a valid MRS or register MSR selector.
+ *
+ * @param reg Borrowed selector fields.
+ * @return Static lowercase name, or NULL for an invalid or unnamed selector.
+ */
+const char *a64_system_register_name(const a64_system_register_t *reg);
+
+/**
+ * Enumerate known register names that match an ASCII case-insensitive prefix.
+ *
+ * @param prefix Borrowed string. An empty prefix matches every catalog name.
+ * @param cursor Caller-owned position. Start at zero and reuse it for each call.
+ * @return Static lowercase name, or NULL on exhaustion or invalid input.
+ */
+const char *a64_next_system_register_name(const char *prefix, size_t *cursor);
+
+/**
+ * Print a system-register identity and interpret an optional supplied value.
+ *
+ * @param out Caller-owned output stream, neither closed nor flushed.
+ * @param reg Borrowed MRS or register MSR selector.
+ * @param value Borrowed raw 64-bit value, or NULL for identity only.
+ * @param err Optional diagnostic for invalid arguments or stream failure.
+ * @return SUCCESS or FAILURE. Stream failure can leave partial output.
+ */
+int a64_fprint_system_register(FILE *out, const a64_system_register_t *reg,
+                              const uint64_t *value, err_t *err);
+
+/* Immediate MSR selects the PSTATE operation independently of its literal. */
+typedef enum {
+    A64_PSTATE_INVALID,
+    A64_PSTATE_SPSEL,
+    A64_PSTATE_DAIFCLR
+} a64_pstate_field_t;
 
 /* Scalar B/H/S/D/Q and arranged V views share the same 32-register bank. */
 typedef enum {
@@ -188,7 +246,9 @@ typedef enum {
 
 typedef enum {
     A64_MEMORY_OFFSET_IMMEDIATE,
-    A64_MEMORY_OFFSET_REGISTER
+    A64_MEMORY_OFFSET_REGISTER,
+    /* Base-only encoding. No offset value is present. */
+    A64_MEMORY_OFFSET_NONE
 } a64_memory_offset_kind_t;
 
 typedef struct {
@@ -210,7 +270,7 @@ typedef struct {
     a64_reg_t base;
     /* Pre/post-index forms read and write the base register. */
     a64_access_t base_access;
-    /* The address offset is either an immediate or an extended register. */
+    /* An immediate, extended register, or no encoded offset. */
     a64_memory_offset_t offset;
     /* Total data bits transferred: 128 for D pairs, 256 for Q pairs. */
     uint16_t access_width;
@@ -234,6 +294,9 @@ typedef struct {
         a64_address_t address;
         a64_condition_t condition;
         a64_memory_t memory;
+        a64_system_register_t system_reg;
+        a64_pstate_field_t pstate_field;
+        uint8_t control_reg;
     } value;
 } a64_operand_t;
 
@@ -246,7 +309,11 @@ enum {
     A64_ATTR_CONDITIONAL = 1U << 2,
     A64_ATTR_CALL = 1U << 3,
     A64_ATTR_LOAD = 1U << 4,
-    A64_ATTR_STORE = 1U << 5
+    A64_ATTR_STORE = 1U << 5,
+    A64_ATTR_ACQUIRE = 1U << 6,
+    A64_ATTR_RELEASE = 1U << 7,
+    /* Exclusive monitor access, independent of acquire/release ordering. */
+    A64_ATTR_EXCLUSIVE = 1U << 8
 };
 
 typedef struct {
@@ -265,35 +332,15 @@ typedef struct {
 /**
  * Decode one AArch64 instruction word.
  *
- * The current decoder supports ADD/SUB immediate, shifted and extended register,
- * direct/conditional/compare-and-branch immediate, 32-/64-bit LDR/STR
- * unsigned-offset, pre/post-index, and LSL/UXTW/SXTW/SXTX register-offset
- * encodings, BR/BLR/RET register branches, ADR/ADRP address construction,
- * W/X MOVZ/MOVN/MOVK, W/X LDP/STP offset and pre/post-index pairs,
- * exact NOP, W/X logical shifted-register operations (including ROR),
- * logical-immediate AND/ORR/EOR/ANDS with unsigned masks, W/X SBFM/BFM/UBFM,
- * TBZ/TBNZ split test-bit branches, W/X CSEL/CSINC conditional selects,
- * W/X MADD/MSUB four-register arithmetic, mixed-width UMADDL and X UMULH,
- * W/X SDIV/UDIV integer division,
- * byte/halfword unsigned-offset, pre/post-index, and register-offset
- * LDRB/STRB/LDRH/STRH, LDRSW unsigned-offset signed-word loads,
- * SSHLL/SSHLL2, USHLL/USHLL2, and UADDW/UADDW2 SIMD widening,
- * vector integer ADD, ADDV across-lane sums, scalar ADDP D/V.2D,
- * MOVI/MVNI non-FP modified immediates (LSL/MSL and MOVI byte-mask forms),
- * SCVTF/UCVTF/FCVTZS W/X and S/D conversions and same-width SIMD scalar/vector forms,
- * scalar S/D FADD/FMUL and FMOV W/S and X/D bit transfers in both directions,
- * D/Q SIMD&FP LDP/STP signed-offset pairs,
- * S/D/Q SIMD&FP LDR/STR unsigned/indexed/register-offset and LDUR/STUR,
- * and 32-/64-bit LDUR/STUR unscaled forms. Other words fail with
- * ERR_UNSUPP. Reserved shift selectors and out-of-range shift amounts in
- * supported encodings fail with ERR_A64_UNALLOCATED.
+ * Supported encodings are defined in isa/a64/encodings.json and summarized
+ * in README.md.
  *
- * On failure, insn is left unchanged.
- *
- * @param word Raw 32-bit instruction word.
- * @param address Address at which the instruction was read.
- * @param insn Destination for the decoded instruction.
- * @param err Error object populated on failure; may be NULL.
+ * @param word Numeric 32-bit instruction word.
+ * @param address Instruction byte address used to resolve PC-relative operands.
+ * @param insn Caller-owned decoded instruction, written only on success.
+ * @param err Optional diagnostic. Unmatched encodings report ERR_UNSUPP.
+ *            Invalid operand combinations can report ERR_A64_UNALLOCATED or
+ *            ERR_A64_UNPREDICTABLE.
  * @return SUCCESS on a complete decode or FAILURE on error.
  */
 int a64_decode(uint32_t word, uint64_t address, a64_insn_t *insn, err_t *err);
@@ -302,7 +349,7 @@ int a64_decode(uint32_t word, uint64_t address, a64_insn_t *insn, err_t *err);
  * Print one decoded AArch64 instruction using prototype assembly syntax.
  *
  * This formatter prints GPR and scalar/arranged SIMD registers, shifts, immediates, branches,
- * condition, and memory operands stored in a64_insn_t. It does not currently
+ * condition, memory, and system operands stored in a64_insn_t. It does not currently
  * select architectural aliases or preserve encoding-specific spelling such
  * as an immediate's optional shift syntax.
  *
@@ -312,5 +359,14 @@ int a64_decode(uint32_t word, uint64_t address, a64_insn_t *insn, err_t *err);
  * @return SUCCESS on success or FAILURE on error.
  */
 int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err);
+
+/**
+ * Print assembly text without a newline so a caller can append an annotation.
+ * @param out Borrowed stream.
+ * @param insn Borrowed decoded instruction.
+ * @param err Optional diagnostic for invalid operands or writes.
+ * @return SUCCESS or FAILURE; writes may leave partial output.
+ */
+int a64_fprint_insn_body(FILE *out, const a64_insn_t *insn, err_t *err);
 
 #endif

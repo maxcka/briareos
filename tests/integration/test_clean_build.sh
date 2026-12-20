@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='briareos-clean-build-') as directory:
     build = subprocess.run(['make', '-C', str(destination / 'src')], text=True,
                            capture_output=True, timeout=120)
     assert build.returncode == 0, build.stdout + build.stderr
-    for name in ['libbase.a', 'libloader.a', 'liba64.a']:
+    for name in ['libbase.a', 'libloader.a', 'liba64.a', 'libanalysis.a']:
         assert (destination / 'lib' / name).stat().st_size > 0
     exe = str(destination / 'briareos')
     # Check the actual dependency closure, including indirect shared libraries.
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix='briareos-clean-build-') as directory:
     assert linked.returncode == 0, linked.stderr
     assert 'libedit.so' in linked.stdout, linked.stdout
     version = subprocess.run([exe, '--version'], text=True, capture_output=True, timeout=5)
-    assert version.returncode == 0 and version.stdout == 'briareos 0.1.0\n'
+    assert version.returncode == 0 and version.stdout == 'briareos 0.2.0\n'
     assert version.stderr == ''
     batch = subprocess.run([exe], input='help\nloglevel\n', text=True,
                            capture_output=True, timeout=5)
@@ -50,6 +50,9 @@ fixtures = [
     '../data/valid/decode_sample.elf',
     '../data/valid/disassemble_sample.elf',
     '../data/valid/disassemble_stripped.elf',
+    '../data/valid/cfg_sample.elf',
+    '../data/valid/cfg_stripped.elf',
+    '../data/valid/raw_sample.bin',
     '../data/invalid/bad_magic.elf',
 ]
 for jobs in (1, 4):
@@ -69,12 +72,16 @@ for jobs in (1, 4):
         assert build.returncode == 0, build.stdout + build.stderr
         outputs = [generated / name for name in fixtures]
         for output in outputs[:-1]:
-            assert output.read_bytes()[:4] == b'\x7fELF', output
+            data = output.read_bytes()
+            if output.suffix == '.bin':
+                assert len(data) == 23 and data[-3:] == b'\x12\x34\x56', output
+            else:
+                assert data[:4] == b'\x7fELF', output
         valid = outputs[0].read_bytes()
         invalid = outputs[-1].read_bytes()
         assert invalid == valid[:1] + b'D' + valid[2:]
 
-        # New neighbors change directory timestamps, but must not rebuild ELF
+        # New neighbors change directory timestamps, but must not rebuild
         # outputs whose actual source prerequisites remain unchanged.
         timestamps = [output.stat().st_mtime_ns for output in outputs]
         for kind in ('valid', 'invalid'):

@@ -5,7 +5,7 @@ CC = gcc
 AR = ar
 CFLAGS = -Wall -Wextra -g3 -D_FILE_OFFSET_BITS=64 -I../../include
 ARFLAGS = rcs
-SRC = loader.c symbols.c inspect.c
+SRC = loader.c symbols.c dynamic.c inspect.c
 OBJ = $(SRC:.c=.o)
 LIB = ../../lib/libloader.a
 
@@ -15,7 +15,8 @@ $(LIB): $(OBJ)
 	mkdir -p $(@D)
 	$(AR) $(ARFLAGS) $@ $^
 
-%.o: %.c ../../include/loader/loader.h ../../include/loader/internal/loader_internal.h ../../include/base/error.h
+%.o: %.c ../../include/loader/loader.h ../../include/loader/internal/loader_internal.h \
+	../../include/base/error.h $(wildcard ../../include/base/internal/*.h)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

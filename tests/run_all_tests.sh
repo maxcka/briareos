@@ -17,8 +17,13 @@ cd "$script_dir"
     ./test_symbols.sh
     ./test_disassemble.sh
     ./test_function_disassembly.sh
+    ./test_cfg.sh
+    ./test_raw_image.sh
+    ./test_dynamic.sh
     ./test_help.sh
+    ./test_sysreg.sh
     ./test_logging.sh
+    ./test_terminal_text.sh
     ./test_completion.sh
     ./test_input.sh
     ./test_batch.sh
@@ -42,4 +47,6 @@ python3 -B unit/a64/test_objdump_examples.py
 # Mandatory default and integer O0–O3 acceptance, stable FP/SIMD/integer controls,
 # failure controls, and loader/CLI scans of every sized application word.
 python3 -B unit/a64/test_instruction_survey.py
+# Check the fixed BL31 audit's acceptance rules with synthetic controls.
+python3 -B unit/a64/test_bl31_coverage.py
 python3 -B ../tools/a64/gen_decoder.py --check

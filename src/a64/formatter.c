@@ -41,6 +41,12 @@ static const char *opcode_name(a64_opcode_t opcode) {
             return "blr";
         case A64_OPCODE_RET:
             return "ret";
+        case A64_OPCODE_ERET:
+            return "eret";
+        case A64_OPCODE_UDF:
+            return "udf";
+        case A64_OPCODE_SMC:
+            return "smc";
         case A64_OPCODE_ADR:
             return "adr";
         case A64_OPCODE_ADRP:
@@ -57,6 +63,18 @@ static const char *opcode_name(a64_opcode_t opcode) {
             return "stp";
         case A64_OPCODE_NOP:
             return "nop";
+        case A64_OPCODE_MRS:
+            return "mrs";
+        case A64_OPCODE_MSR:
+            return "msr";
+        case A64_OPCODE_DSB:
+            return "dsb";
+        case A64_OPCODE_ISB:
+            return "isb";
+        case A64_OPCODE_HINT:
+            return "hint";
+        case A64_OPCODE_SYS:
+            return "sys";
         case A64_OPCODE_AND:
             return "and";
         case A64_OPCODE_ORR:
@@ -87,14 +105,30 @@ static const char *opcode_name(a64_opcode_t opcode) {
             return "csel";
         case A64_OPCODE_CSINC:
             return "csinc";
+        case A64_OPCODE_CSINV:
+            return "csinv";
+        case A64_OPCODE_CCMP:
+            return "ccmp";
+        case A64_OPCODE_CCMN:
+            return "ccmn";
         case A64_OPCODE_UMADDL:
             return "umaddl";
+        case A64_OPCODE_SMADDL:
+            return "smaddl";
         case A64_OPCODE_UMULH:
             return "umulh";
         case A64_OPCODE_SDIV:
             return "sdiv";
         case A64_OPCODE_UDIV:
             return "udiv";
+        case A64_OPCODE_LSLV:
+            return "lslv";
+        case A64_OPCODE_LSRV:
+            return "lsrv";
+        case A64_OPCODE_CLZ:
+            return "clz";
+        case A64_OPCODE_RBIT:
+            return "rbit";
         case A64_OPCODE_MADD:
             return "madd";
         case A64_OPCODE_MSUB:
@@ -137,6 +171,12 @@ static const char *opcode_name(a64_opcode_t opcode) {
             return "ldr";
         case A64_OPCODE_STR:
             return "str";
+        case A64_OPCODE_LDAXR:
+            return "ldaxr";
+        case A64_OPCODE_STXR:
+            return "stxr";
+        case A64_OPCODE_STLR:
+            return "stlr";
         case A64_OPCODE_LDRB:
             return "ldrb";
         case A64_OPCODE_STRB:
@@ -508,7 +548,8 @@ static int fprint_memory(FILE *out, const a64_memory_t *memory, err_t *err) {
         return FAILURE;
     }
     if (memory->offset.kind != A64_MEMORY_OFFSET_IMMEDIATE &&
-        memory->offset.kind != A64_MEMORY_OFFSET_REGISTER) {
+        memory->offset.kind != A64_MEMORY_OFFSET_REGISTER &&
+        memory->offset.kind != A64_MEMORY_OFFSET_NONE) {
         err_set(err, ERR_BAD_INPUT, "invalid A64 memory-offset kind %d",
                 memory->offset.kind);
         return FAILURE;
@@ -535,7 +576,8 @@ static int fprint_memory(FILE *out, const a64_memory_t *memory, err_t *err) {
 
     print_inside = memory->mode == A64_MEMORY_PRE_INDEX ||
                    memory->offset.kind == A64_MEMORY_OFFSET_REGISTER ||
-                   memory->offset.value.immediate != 0;
+                   (memory->offset.kind == A64_MEMORY_OFFSET_IMMEDIATE &&
+                    memory->offset.value.immediate != 0);
     if (memory->mode != A64_MEMORY_POST_INDEX && print_inside) {
         if (fputs(", ", out) == EOF)
             goto io_error;
@@ -564,6 +606,30 @@ io_error:
 }
 
 /**
+ * Print the destination field of an immediate MSR.
+ *
+ * @param out Destination stream.
+ * @param field PSTATE operation selected by the instruction.
+ * @param err Optional error output for an invalid field or a stream failure.
+ * @return SUCCESS or FAILURE, possibly after a partial write.
+ */
+static int fprint_pstate_field(FILE *out, a64_pstate_field_t field, err_t *err) {
+    const char *name;
+    switch (field) {
+        case A64_PSTATE_SPSEL: name = "spsel"; break;
+        case A64_PSTATE_DAIFCLR: name = "daifclr"; break;
+        default:
+            err_set(err, ERR_BAD_INPUT, "invalid A64 PSTATE field");
+            return FAILURE;
+    }
+    if (fputs(name, out) == EOF) {
+        errno_set(err, ERR_IO, "failed to print A64 PSTATE field");
+        return FAILURE;
+    }
+    return SUCCESS;
+}
+
+/**
  * Dispatch formatting according to the public operand's kind tag.
  *
  * @param out Destination stream.
@@ -575,6 +641,21 @@ io_error:
 static int fprint_operand(FILE *out, const a64_operand_t *operand,
                           bool prefer_lsl, err_t *err) {
     switch (operand->kind) {
+        case A64_OPERAND_CONTROL_REGISTER:
+            if (operand->value.control_reg > 15) {
+                err_set(err, ERR_BAD_INPUT, "invalid A64 control-register selector");
+                return FAILURE;
+            }
+            if (fprintf(out, "C%u", (unsigned)operand->value.control_reg) < 0) {
+                errno_set(err, ERR_IO, "failed to print A64 control-register selector");
+                return FAILURE;
+            }
+            return SUCCESS;
+
+        case A64_OPERAND_SYSTEM_REGISTER:
+            return a64_fprint_system_register_name(out, &operand->value.system_reg, err);
+        case A64_OPERAND_PSTATE_FIELD:
+            return fprint_pstate_field(out, operand->value.pstate_field, err);
         case A64_OPERAND_SIMD_MODIFIED_IMMEDIATE:
             return fprint_simd_immediate(out, &operand->value.simd_modified_imm, err);
         case A64_OPERAND_SIMD_REGISTER:
@@ -634,10 +715,74 @@ static bool prefers_extended_lsl(const a64_insn_t *insn, size_t index) {
 }
 
 /**
- * Print one decoded instruction with a trailing newline.
+ * Print a barrier with its architecture option spelling.
+ *
+ * ISB's default option, SY, is implicit in assembly and retained as 15 in
+ * the structured record. DSB spells the option explicitly.
+ *
+ * @param out Destination stream for the complete instruction and newline.
+ * @param insn Borrowed decoded ISB or DSB instruction with one CRm operand.
+ * @param err Optional error output for invalid options or a stream failure.
+ * @return SUCCESS or FAILURE, possibly after a partial write.
+ */
+static int fprint_barrier(FILE *out, const a64_insn_t *insn, err_t *err) {
+    const a64_operand_t *option = &insn->operands[0];
+    if (insn->operand_count != 1 || option->kind != A64_OPERAND_IMMEDIATE) {
+        err_set(err, ERR_BAD_INPUT, "A64 barrier requires one immediate option");
+        return FAILURE;
+    }
+
+    const char *text;
+    if (option->value.imm == 15)
+        text = insn->opcode == A64_OPCODE_ISB ? "isb" : "dsb sy";
+    else if (insn->opcode == A64_OPCODE_DSB && option->value.imm == 11)
+        text = "dsb ish";
+    else {
+        err_set(err, ERR_BAD_INPUT, "invalid A64 barrier option");
+        return FAILURE;
+    }
+    if (fputs(text, out) == EOF) {
+        errno_set(err, ERR_IO, "failed to print A64 barrier");
+        return FAILURE;
+    }
+    return SUCCESS;
+}
+
+/**
+ * Check SYS operand roles and omit its default XZR source from the text.
+ *
+ * @param insn Borrowed SYS instruction with the four selectors and encoded Xt.
+ * @param count Number of operands to print, written on success.
+ * @param err Optional error output for invalid operands.
+ * @return SUCCESS or FAILURE with ERR_BAD_INPUT.
+ */
+static int sys_display_operand_count(const a64_insn_t *insn, size_t *count, err_t *err) {
+    const a64_operand_t *op = insn->operands;
+    if (insn->operand_count != 5 || op[0].kind != A64_OPERAND_IMMEDIATE ||
+        op[0].value.imm < 0 || op[0].value.imm > 7 ||
+        op[1].kind != A64_OPERAND_CONTROL_REGISTER || op[2].kind != A64_OPERAND_CONTROL_REGISTER ||
+        op[3].kind != A64_OPERAND_IMMEDIATE || op[3].value.imm < 0 || op[3].value.imm > 7 ||
+        op[4].kind != A64_OPERAND_REGISTER) {
+        err_set(err, ERR_BAD_INPUT, "invalid A64 SYS operands");
+        return FAILURE;
+    }
+    const a64_reg_t *reg = &op[4].value.reg;
+    if (reg->width != 64 ||
+        !((reg->kind == A64_REG_GENERAL && reg->number <= 30) ||
+          (reg->kind == A64_REG_ZERO && reg->number == 31))) {
+        err_set(err, ERR_BAD_INPUT, "invalid source register for A64 SYS");
+        return FAILURE;
+    }
+    *count = reg->kind == A64_REG_ZERO ? 4 : 5;
+    return SUCCESS;
+}
+
+/**
+ * Print the assembly body of one decoded instruction.
  *
  * B.cond spells its condition in the mnemonic. RET omits the default X30
- * source in text while keeping that operand in the structured instruction.
+ * source in text. ISB and SYS also omit default operands in text. Each default
+ * stays in the structured instruction.
  *
  * @param out Caller-owned output stream; never closed by this function.
  * @param insn Decoded instruction or caller-built equivalent; never modified.
@@ -645,7 +790,7 @@ static bool prefers_extended_lsl(const a64_insn_t *insn, size_t index) {
  * @return SUCCESS, or FAILURE for invalid data or a stream error. The stream
  *         may already contain a partial instruction on failure.
  */
-int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err) {
+int a64_fprint_insn_body(FILE *out, const a64_insn_t *insn, err_t *err) {
     const char *name;
     const char *condition;
     size_t i;
@@ -669,11 +814,14 @@ int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err) {
         return FAILURE;
     }
 
-    /* NOP's exact encoding has no explicit operands or hidden hint selector. */
-    if (insn->opcode == A64_OPCODE_NOP && insn->operand_count != 0) {
-        err_set(err, ERR_BAD_INPUT, "NOP does not accept operands");
+    if ((insn->opcode == A64_OPCODE_NOP || insn->opcode == A64_OPCODE_ERET) &&
+        insn->operand_count != 0) {
+        err_set(err, ERR_BAD_INPUT, "%s does not accept operands",
+                insn->opcode == A64_OPCODE_NOP ? "NOP" : "ERET");
         return FAILURE;
     }
+    if (insn->opcode == A64_OPCODE_ISB || insn->opcode == A64_OPCODE_DSB)
+        return fprint_barrier(out, insn, err);
 
     /* B.cond stores its condition as an operand but spells it in the mnemonic. */
     if (insn->encoding == A64_ENCODING_B_CONDITIONAL) {
@@ -698,8 +846,6 @@ int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err) {
                 out, insn->operands[0].value.branch_target.address, err) != SUCCESS) {
             return FAILURE;
         }
-        if (fputc('\n', out) == EOF)
-            goto io_error;
         return SUCCESS;
     }
 
@@ -718,6 +864,8 @@ int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err) {
         if (reg->kind == A64_REG_GENERAL && reg->number == 30)
             operand_count = 0;
     }
+    if (insn->opcode == A64_OPCODE_SYS && sys_display_operand_count(insn, &operand_count, err) != SUCCESS)
+        return FAILURE;
 
     if (fputs(name, out) == EOF)
         goto io_error;
@@ -732,12 +880,26 @@ int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err) {
         }
     }
 
-    if (fputc('\n', out) == EOF)
-        goto io_error;
-
     return SUCCESS;
 
 io_error:
     errno_set(err, ERR_IO, "failed to print A64 instruction");
     return FAILURE;
+}
+
+/**
+ * Print one decoded instruction as a complete output line.
+ * @param out Borrowed stream.
+ * @param insn Borrowed decoded instruction.
+ * @param err Optional diagnostic for invalid operands or writes.
+ * @return SUCCESS or FAILURE; writes may leave partial output.
+ */
+int a64_fprint_insn(FILE *out, const a64_insn_t *insn, err_t *err) {
+    if (a64_fprint_insn_body(out, insn, err) != SUCCESS)
+        return FAILURE;
+    if (fputc('\n', out) == EOF) {
+        errno_set(err, ERR_IO, "failed to print A64 instruction");
+        return FAILURE;
+    }
+    return SUCCESS;
 }

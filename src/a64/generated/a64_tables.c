@@ -28,6 +28,10 @@
 #define SIMD_FP_NODE_MASK UINT32_C(0x0e000000)
 #define SIMD_FP_NODE_VALUE UINT32_C(0x0e000000)
 
+/* Bits 31..0: xxx0000xxxxxxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define RESERVED_NODE_MASK UINT32_C(0x1e000000)
+#define RESERVED_NODE_VALUE UINT32_C(0x00000000)
+
 const a64_decode_node_t a64_decode_root_nodes[] = {
     /*
      * data_processing_immediate
@@ -50,7 +54,7 @@ const a64_decode_node_t a64_decode_root_nodes[] = {
         .kind = A64_DECODE_NODE_BRANCH,
         .data.branch = {
             .children = a64_generated_nodes_branch_system,
-            .child_count = 6,
+            .child_count = 11,
         },
     },
     /*
@@ -62,7 +66,7 @@ const a64_decode_node_t a64_decode_root_nodes[] = {
         .kind = A64_DECODE_NODE_BRANCH,
         .data.branch = {
             .children = a64_generated_nodes_load_store,
-            .child_count = 8,
+            .child_count = 9,
         },
     },
     /*
@@ -74,7 +78,7 @@ const a64_decode_node_t a64_decode_root_nodes[] = {
         .kind = A64_DECODE_NODE_BRANCH,
         .data.branch = {
             .children = a64_generated_nodes_data_processing_register,
-            .child_count = 7,
+            .child_count = 10,
         },
     },
     /*
@@ -87,6 +91,18 @@ const a64_decode_node_t a64_decode_root_nodes[] = {
         .data.branch = {
             .children = a64_generated_nodes_simd_fp,
             .child_count = 12,
+        },
+    },
+    /*
+     * reserved
+     */
+    {
+        .mask = RESERVED_NODE_MASK,
+        .value = RESERVED_NODE_VALUE,
+        .kind = A64_DECODE_NODE_BRANCH,
+        .data.branch = {
+            .children = a64_generated_nodes_reserved,
+            .child_count = 1,
         },
     },
 };

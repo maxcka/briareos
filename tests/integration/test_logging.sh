@@ -12,7 +12,7 @@ run_cli() {
     cli_status=0
     printf '%s\n' "$@" exit | "$repo_dir/briareos" \
         > "$test_dir/stdout" 2> "$test_dir/stderr" || cli_status=$?
-    sed -nE '/^0x[0-9a-f]{16}( <[^>]*>)?: +[0-9a-f]{8}  /p' \
+    sed -nE '/^0x(0|[1-9a-f][0-9a-f]{0,15})( <[^>]*>)?: +[0-9a-f]{8}  /p' \
         "$test_dir/stdout" > "$test_dir/rows"
 }
 

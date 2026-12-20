@@ -3,6 +3,7 @@
 SUBDIRS = 	unit/base \
 			unit/loader \
 			unit/a64 \
+			unit/analysis \
 			unit/cli \
 			gen
 
@@ -10,7 +11,7 @@ SUBDIRS = 	unit/base \
 
 all: $(SUBDIRS)
 
-unit/base unit/loader unit/a64 unit/cli: production
+unit/base unit/loader unit/a64 unit/analysis unit/cli: production
 
 production:
 	$(MAKE) -C ../src

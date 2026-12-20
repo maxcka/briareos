@@ -10374,6 +10374,230 @@ static const a64_decode_desc_t a64_generated_descriptors_simd_pair[] = {
     },
 };
 
+/* Bits 31..0: xx001000xxxxxxxxxxxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define EXCLUSIVE_AND_ORDERED_NODE_MASK UINT32_C(0x3f000000)
+#define EXCLUSIVE_AND_ORDERED_NODE_VALUE UINT32_C(0x08000000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define LDAXR_32_OP0_LSB 0
+#define LDAXR_32_OP0_WIDTH 5
+#define LDAXR_32_OP1_BASE_LSB 5
+#define LDAXR_32_OP1_BASE_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_ldaxr_32[] = {
+    /*
+     * Operand 0: write register, bits 4:0.
+     * Register width: 32; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_WRITE,
+        .data.reg = {
+            .lsb = LDAXR_32_OP0_LSB,
+            .width = LDAXR_32_OP0_WIDTH,
+            .width_rule = A64_WIDTH_32,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read memory, base only.
+     * Base access: read; transfer width: 32 bits.
+     */
+    {
+        .kind = A64_OPERAND_MEMORY,
+        .access = A64_ACCESS_READ,
+        .data.memory = {
+            .base = {
+                .lsb = LDAXR_32_OP1_BASE_LSB,
+                .width = LDAXR_32_OP1_BASE_WIDTH,
+                .width_rule = A64_WIDTH_64,
+                .reg31_rule = A64_REG31_SP,
+            },
+            .base_access = A64_ACCESS_READ,
+            .offset = {
+                .kind = A64_MEMORY_OFFSET_DESC_NONE,
+            },
+            .access_width = 32,
+            .mode = A64_MEMORY_OFFSET,
+        },
+    },
+};
+
+/* Bits 31..0: 10001000010xxxxx1xxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define LDAXR_32_ENCODING_MASK UINT32_C(0xffe08000)
+#define LDAXR_32_ENCODING_VALUE UINT32_C(0x88408000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define STXR_32_OP0_LSB 16
+#define STXR_32_OP0_WIDTH 5
+#define STXR_32_OP1_LSB 0
+#define STXR_32_OP1_WIDTH 5
+#define STXR_32_OP2_BASE_LSB 5
+#define STXR_32_OP2_BASE_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_stxr_32[] = {
+    /*
+     * Operand 0: write register, bits 20:16.
+     * Register width: 32; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_WRITE,
+        .data.reg = {
+            .lsb = STXR_32_OP0_LSB,
+            .width = STXR_32_OP0_WIDTH,
+            .width_rule = A64_WIDTH_32,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: read register, bits 4:0.
+     * Register width: 32; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = STXR_32_OP1_LSB,
+            .width = STXR_32_OP1_WIDTH,
+            .width_rule = A64_WIDTH_32,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 2: write memory, base only.
+     * Base access: read; transfer width: 32 bits.
+     */
+    {
+        .kind = A64_OPERAND_MEMORY,
+        .access = A64_ACCESS_WRITE,
+        .data.memory = {
+            .base = {
+                .lsb = STXR_32_OP2_BASE_LSB,
+                .width = STXR_32_OP2_BASE_WIDTH,
+                .width_rule = A64_WIDTH_64,
+                .reg31_rule = A64_REG31_SP,
+            },
+            .base_access = A64_ACCESS_READ,
+            .offset = {
+                .kind = A64_MEMORY_OFFSET_DESC_NONE,
+            },
+            .access_width = 32,
+            .mode = A64_MEMORY_OFFSET,
+        },
+    },
+};
+
+/* Bits 31..0: 10001000000xxxxx0xxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define STXR_32_ENCODING_MASK UINT32_C(0xffe08000)
+#define STXR_32_ENCODING_VALUE UINT32_C(0x88000000)
+
+/* Extraction recipes, shared by equivalent encodings. */
+#define STLR_32_OP0_LSB 0
+#define STLR_32_OP0_WIDTH 5
+#define STLR_32_OP1_BASE_LSB 5
+#define STLR_32_OP1_BASE_WIDTH 5
+
+static const a64_operand_desc_t a64_generated_operands_stlr_32[] = {
+    /*
+     * Operand 0: read register, bits 4:0.
+     * Register width: 32; encoded register 31: zero.
+     */
+    {
+        .kind = A64_OPERAND_REGISTER,
+        .access = A64_ACCESS_READ,
+        .data.reg = {
+            .lsb = STLR_32_OP0_LSB,
+            .width = STLR_32_OP0_WIDTH,
+            .width_rule = A64_WIDTH_32,
+            .reg31_rule = A64_REG31_ZERO,
+        },
+    },
+    /*
+     * Operand 1: write memory, base only.
+     * Base access: read; transfer width: 32 bits.
+     */
+    {
+        .kind = A64_OPERAND_MEMORY,
+        .access = A64_ACCESS_WRITE,
+        .data.memory = {
+            .base = {
+                .lsb = STLR_32_OP1_BASE_LSB,
+                .width = STLR_32_OP1_BASE_WIDTH,
+                .width_rule = A64_WIDTH_64,
+                .reg31_rule = A64_REG31_SP,
+            },
+            .base_access = A64_ACCESS_READ,
+            .offset = {
+                .kind = A64_MEMORY_OFFSET_DESC_NONE,
+            },
+            .access_width = 32,
+            .mode = A64_MEMORY_OFFSET,
+        },
+    },
+};
+
+/* Bits 31..0: 10001000100xxxxx1xxxxxxxxxxxxxxx (x = not fixed by this mask). */
+#define STLR_32_ENCODING_MASK UINT32_C(0xffe08000)
+#define STLR_32_ENCODING_VALUE UINT32_C(0x88808000)
+
+static const a64_decode_desc_t a64_generated_descriptors_exclusive_and_ordered[] = {
+    /*
+     * LDAXR_32
+     * Word: 31:21=10001000010 | 20:16=x | 15=1 | 14:10=x | 9:5=op1_base | 4:0=op0
+     * Example: ldaxr w2, [x0]
+     * Example: ldaxr wzr, [sp]
+     * Example: ldaxr w30, [x30]
+     * Example: ldaxr w2, [x0]
+     */
+    {
+        .mask = LDAXR_32_ENCODING_MASK,
+        .value = LDAXR_32_ENCODING_VALUE,
+        .opcode = A64_OPCODE_LDAXR,
+        .encoding = A64_ENCODING_LDAXR_32,
+        .operand_descs = a64_generated_operands_ldaxr_32,
+        .operand_count = 2,
+        .attributes = A64_ATTR_LOAD | A64_ATTR_ACQUIRE | A64_ATTR_EXCLUSIVE,
+        .hook = a64_complete_ldaxr,
+    },
+    /*
+     * STXR_32
+     * Word: 31:21=10001000000 | 20:16=op0 | 15=0 | 14:10=x | 9:5=op2_base | 4:0=op1
+     * Example: stxr w2, w1, [x0]
+     * Example: stxr wzr, w1, [x2]
+     * Example: stxr w2, wzr, [x30]
+     * Example: stxr w2, w1, [x0]
+     */
+    {
+        .mask = STXR_32_ENCODING_MASK,
+        .value = STXR_32_ENCODING_VALUE,
+        .opcode = A64_OPCODE_STXR,
+        .encoding = A64_ENCODING_STXR_32,
+        .operand_descs = a64_generated_operands_stxr_32,
+        .operand_count = 3,
+        .attributes = A64_ATTR_STORE | A64_ATTR_EXCLUSIVE,
+        .hook = a64_validate_stxr,
+    },
+    /*
+     * STLR_32
+     * Word: 31:21=10001000100 | 20:16=x | 15=1 | 14:10=x | 9:5=op1_base | 4:0=op0
+     * Example: stlr wzr, [x0]
+     * Example: stlr w30, [sp]
+     * Example: stlr w3, [x3]
+     * Example: stlr wzr, [x0]
+     */
+    {
+        .mask = STLR_32_ENCODING_MASK,
+        .value = STLR_32_ENCODING_VALUE,
+        .opcode = A64_OPCODE_STLR,
+        .encoding = A64_ENCODING_STLR_32,
+        .operand_descs = a64_generated_operands_stlr_32,
+        .operand_count = 2,
+        .attributes = A64_ATTR_STORE | A64_ATTR_RELEASE,
+        .hook = NULL,
+    },
+};
+
 const a64_decode_node_t a64_generated_nodes_load_store[] = {
     /*
      * unsigned_offset
@@ -10469,6 +10693,18 @@ const a64_decode_node_t a64_generated_nodes_load_store[] = {
         .data.leaf = {
             .descriptors = a64_generated_descriptors_simd_pair,
             .descriptor_count = 4,
+        },
+    },
+    /*
+     * exclusive_and_ordered
+     */
+    {
+        .mask = EXCLUSIVE_AND_ORDERED_NODE_MASK,
+        .value = EXCLUSIVE_AND_ORDERED_NODE_VALUE,
+        .kind = A64_DECODE_NODE_LEAF,
+        .data.leaf = {
+            .descriptors = a64_generated_descriptors_exclusive_and_ordered,
+            .descriptor_count = 3,
         },
     },
 };

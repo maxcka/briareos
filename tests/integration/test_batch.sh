@@ -29,15 +29,20 @@ def status(result, expected):
 
 
 for options, expected in [(('--help',), 'Usage: briareos'),
-                          (('--version',), 'briareos 0.1.0')]:
+                          (('--version',), 'briareos 0.2.0')]:
     result = run(*options, data='unknown\n')
     status(result, 0)
     assert expected in result.stdout and result.stderr == ''
     if options == ('--version',):
-        assert result.stdout == 'briareos 0.1.0\n'
+        assert result.stdout == 'briareos 0.2.0\n'
+    else:
+        assert '-d, --disassemble FILE' in result.stdout
 for options in [('--unknown',), ('program.elf',), ('--log-level',),
                 ('--log-level', 'DEBUG'), ('--log-level', 'trace'),
                 ('--script',), ('--script', 'one', '--script', 'two'),
+                ('-d',), ('--disassemble',), ('-d', str(fixture), '--script', '-'),
+                ('--script', '-', '-d', str(fixture)),
+                ('-d', str(fixture), '--disassemble', str(fixture)),
                 ('--help', '--unknown')]:
     result = run(*options)
     status(result, 2)
@@ -49,7 +54,7 @@ for options in [(), ('--batch',), ('--script', '-')]:
 for level in ('debug', 'info', 'error'):
     result = run('--log-level', level, data=f'load {fixture}\ndisassemble main 1\n')
     status(result, 0)
-    assert result.stdout.startswith('0x0000000000010000 <main>:')
+    assert result.stdout.startswith('0x10000 <main>:')
     assert '[ERROR]' not in result.stderr and '[INFO' not in result.stdout
     assert ('[DEBUG]' in result.stderr) == (level == 'debug')
     assert ('file loaded:' in result.stderr) == (level != 'error')
@@ -68,8 +73,28 @@ assert result.stdout.startswith('stp x29, x30') and 'log level:' not in result.s
 result = run('--batch', data=f'load {fixture}\ndisassemble main\nexit\n')
 status(result, 0)
 assert '// unsupported' in result.stdout and '// unallocated' in result.stdout
+
+result = run('--log-level', 'error', data=f'load {fixture}\ndisassemble --all\n')
+status(result, 0)
+whole_elf = result.stdout
+assert '// unsupported' in whole_elf and len(whole_elf.splitlines()) > 256
+for option in ('-d', '--disassemble'):
+    result = run(option, str(fixture), data='unknown\n')
+    status(result, 0)
+    assert result.stdout == whole_elf and result.stderr == ''
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
+    spaced = root / "binary's name.elf"
+    spaced.symlink_to(fixture)
+    result = run('-d', str(spaced))
+    status(result, 0)
+    assert result.stdout == whole_elf and result.stderr == ''
+    for path in (root / 'missing.elf', repo / 'tests/data/valid/raw_sample.bin'):
+        result = run('-d', str(path))
+        status(result, 1)
+        assert result.stdout == '' and '[ERROR]' in result.stderr
+
     script = root / 'commands with spaces.txt'
     script.write_text(f'load {fixture}\nunknown\ndecode main')
     result = run('--script', str(script), data='loglevel\n')
@@ -96,6 +121,7 @@ with tempfile.TemporaryDirectory() as directory:
 # Buffered flush errors must fail even when formatting calls initially succeeded.
 with open('/dev/full', 'w') as full:
     for options, data in [(('--help',), ''), ((), 'help usage\n'), ((), 'loglevel\n'),
+                          (('-d', str(fixture)), ''),
                           ((), f'load {fixture}\ndecode main\n')]:
         result = subprocess.run([exe, *options], input=data, text=True,
                                 stdout=full, stderr=subprocess.PIPE, timeout=10)
@@ -113,9 +139,14 @@ with open('/dev/full', 'w') as full:
     result = subprocess.run([exe], input='unknown\n', text=True,
                             stdout=subprocess.PIPE, stderr=full, timeout=10)
 assert result.returncode == 1
-# Explicit batch suppresses libedit/banner even when stdin is a terminal.
+# Direct disassembly and explicit batch can run with a terminal as stdin.
 master, slave = os.openpty()
 try:
+    result = subprocess.run([exe, '-d', str(fixture)], stdin=slave, capture_output=True,
+                            text=True, timeout=10)
+    status(result, 0)
+    assert result.stdout == whole_elf and result.stderr == ''
+
     child = subprocess.Popen([exe, '--batch'], stdin=slave,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     os.write(master, b'loglevel\nexit\n')

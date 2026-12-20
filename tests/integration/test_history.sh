@@ -138,6 +138,16 @@ with tempfile.TemporaryDirectory() as directory:
         assert b'log level: debug' in session.prompt()
         session.send(b'\x12help decode\x05\n')
         assert b'Usage: decode <vaddr|symbol>' in session.prompt()
+        # Right Arrow accepts the match in both normal and application mode.
+        # The line remains editable until Enter, with no arrow bytes inserted.
+        for right in (b'\x1b[C', b'\x1bOC'):
+            # Ctrl-E moves to the end so the trailing space tests editability.
+            session.send(b'\x12help dec' + right + b'\x05 \n')
+            assert b'Usage: decode <vaddr|symbol>' in session.prompt()
+            assert entries(state)[-1] == 'help decode '
+        # Outside search, Right Arrow still moves one character in the line.
+        session.send(b'hlp decode\x01\x1b[Ce\n')
+        assert b'Usage: decode <vaddr|symbol>' in session.prompt()
         assert b'unknown help topic' in session.command('help missing')
         assert entries(state)[-1] == 'help missing'  # Accepted failures are history too.
         session.finish(b'exit\n')

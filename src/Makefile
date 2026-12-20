@@ -3,14 +3,14 @@
 
 # Makefile for all src programs
 
-SUBDIRS = loader base a64 cli
+SUBDIRS = loader base a64 analysis cli
 
 .PHONY: all $(SUBDIRS) clean
 
 all: $(SUBDIRS)
 
 # Build the libraries before linking the CLI against them.
-cli: loader base a64
+cli: loader base a64 analysis
 
 $(SUBDIRS):
 	$(MAKE) -C $@

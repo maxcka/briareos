@@ -7,11 +7,11 @@
 #include "a64/a64.h"
 
 /**
- * Check register identity, width in bits, and access for an unsigned product.
+ * Check register identity, width in bits, and access for a long or high product.
  *
  * @param instruction Caller-owned successful decode to inspect.
  * @param numbers Expected registers in assembly order (Rd, Rn, Rm, then Ra).
- * @param count Three for UMULH, four for UMADDL.
+ * @param count Three for UMULH, four for UMADDL or SMADDL.
  */
 static void check_operands(const a64_insn_t *instruction,
                            const unsigned int *numbers, unsigned int count) {
@@ -29,7 +29,7 @@ static void check_operands(const a64_insn_t *instruction,
 }
 
 /**
- * Exhaust all UMADDL register tuples and UMULH's ignored Ra field.
+ * Exhaust long multiply-add register tuples and UMULH's ignored Ra field.
  *
  * UMULH's parenthesized Ra bits are architecturally ignored, not another
  * operand or a required value. All 32 values must decode identically except
@@ -50,6 +50,9 @@ static void test_registers(void) {
                     assert(instruction.raw == (0x9ba00000 | fields) && instruction.address == 0x4000);
                     assert(instruction.opcode == A64_OPCODE_UMADDL);
                     assert(instruction.encoding == A64_ENCODING_UMADDL);
+                    check_operands(&instruction, numbers, 4);
+                    assert(a64_decode(0x9b200000 | fields, 0, &instruction, NULL) == SUCCESS);
+                    assert(instruction.opcode == A64_OPCODE_SMADDL && instruction.encoding == A64_ENCODING_SMADDL);
                     check_operands(&instruction, numbers, 4);
                     assert(a64_decode(0x9bc00000 | fields, 0, &instruction, NULL) == SUCCESS);
                     assert(instruction.raw == (0x9bc00000 | fields));
@@ -83,11 +86,11 @@ static void test_text(void) {
 }
 
 /**
- * Reject signed, subtract-long, W-width, and reserved neighbors transactionally.
+ * Reject subtract-long, W-width, and reserved neighbors transactionally.
  */
 static void test_neighbors(void) {
     const uint32_t words[] = {
-        0x9b200000, 0x9b400000, 0x9ba08000, 0x9bc08000, 0x1ba00000, 0x1bc07c00, 0x9be00000
+        0x9b208000, 0x9b400000, 0x9ba08000, 0x9bc08000, 0x1ba00000, 0x1bc07c00, 0x9be00000
     };
     a64_insn_t instruction, snapshot;
     memset(&instruction, 0xa5, sizeof(instruction));
@@ -112,6 +115,6 @@ int main(void) {
     test_registers();
     test_text();
     test_neighbors();
-    puts("A64 UMADDL/UMULH tests: PASSED");
+    puts("A64 UMADDL/SMADDL/UMULH tests: PASSED");
     return 0;
 }

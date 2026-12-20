@@ -17,11 +17,10 @@
 !/tests/unit/a64/test_generator.py
 !/tests/unit/a64/test_objdump_examples.py
 !/tests/unit/a64/test_instruction_survey.py
+!/tests/unit/a64/test_bl31_coverage.py
 !/tests/gen/scripts/*.py
 *.md
 !README.md
 !/THIRD_PARTY_NOTICES.md
 !/NOTICE
-!docs/*.md
-!docs/**/*.md
 /examples/instruction_survey/build/

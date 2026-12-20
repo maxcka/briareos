@@ -6,6 +6,8 @@
 #ifndef CLI_INTERNAL_EDITOR_H
 #define CLI_INTERNAL_EDITOR_H
 
+#include <wchar.h>
+
 #include <histedit.h>
 
 #include "cli/internal/completion.h"
@@ -15,6 +17,9 @@ typedef struct {
     EditLine *line;
     History *history;
     cli_completion_t completion;
+    int input_fd;
+    wchar_t escape_tail[2];
+    size_t escape_tail_count;
 } cli_editor_t;
 
 /**

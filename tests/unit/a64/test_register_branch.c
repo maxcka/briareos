@@ -68,7 +68,7 @@ static void test_register_branches(void) {
 static void test_unsupported_neighbors(void) {
     static const uint32_t words[] = {
         0xd61f0001, 0xd63f0400, 0xd65f0800, 0xd61e0000,
-        0xd67f0000, 0xd69f03e0, 0xd65f0bff, 0xd71f0800
+        0xd67f0000, 0xd69f03c0, 0xd65f0bff, 0xd71f0800
     };
     a64_insn_t insn;
     a64_insn_t before;

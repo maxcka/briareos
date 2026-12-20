@@ -34,3 +34,11 @@ for test in a64/test_*; do
         "./$(basename "$test")"
     )
 done
+
+for test in analysis/test_*; do
+    [ -x "$test" ] || continue
+    (
+        cd "$(dirname "$test")"
+        "./$(basename "$test")"
+    )
+done
